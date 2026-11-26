@@ -6,7 +6,7 @@ import type {
 } from "../../contracts/timeline-types";
 import {
   buildDisplayTimelineItems,
-  finalAssistantReplyIds,
+  turnCopies,
 } from "../../src/features/conversation/timeline-turns";
 
 const user = (id: string, at: string): TimelineTranscriptItem => ({
@@ -109,9 +109,9 @@ test.describe("timeline work groups", () => {
   });
 });
 
-test.describe("Fork ownership", () => {
-  test("only the reply that closes a turn is a fork point", () => {
-    const ids = finalAssistantReplyIds([
+test.describe("turn copies", () => {
+  test("the closing reply carries the turn's whole answer, in order", () => {
+    const copies = turnCopies([
       user("u1", "2026-11-26T00:00:00Z"),
       reply("a1", "2026-11-26T00:00:02Z"),
       tool("t1", "2026-11-26T00:00:03Z"),
@@ -120,17 +120,31 @@ test.describe("Fork ownership", () => {
       reply("a3", "2026-11-26T00:00:11Z"),
     ]);
 
-    expect([...ids].sort()).toEqual(["a2", "a3"]);
+    // `reply()` uses the id as its text, so the join is visible.
+    expect([...copies.keys()].sort()).toEqual(["a2", "a3"]);
+    expect(copies.get("a2")).toBe("a1\n\na2");
+    expect(copies.get("a3")).toBe("a3");
   });
 
-  test("a turn with no reply owns nothing and a trailing turn still counts", () => {
-    const ids = finalAssistantReplyIds([
+  test("a turn with no reply has nothing to copy and the trailing turn still counts", () => {
+    const copies = turnCopies([
       user("u1", "2026-11-26T00:00:00Z"),
       tool("t1", "2026-11-26T00:00:01Z"),
       user("u2", "2026-11-26T00:00:02Z"),
       reply("a2", "2026-11-26T00:00:03Z"),
     ]);
 
-    expect([...ids]).toEqual(["a2"]);
+    expect([...copies.keys()]).toEqual(["a2"]);
+  });
+
+  test("blank assistant text never lands in the copy", () => {
+    const blank = { ...reply("a1", "2026-11-26T00:00:02Z"), text: "   " };
+    const copies = turnCopies([
+      user("u1", "2026-11-26T00:00:00Z"),
+      blank,
+      reply("a2", "2026-11-26T00:00:05Z"),
+    ]);
+
+    expect(copies.get("a2")).toBe("a2");
   });
 });

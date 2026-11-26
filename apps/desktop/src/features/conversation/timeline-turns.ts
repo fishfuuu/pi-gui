@@ -125,26 +125,30 @@ export function buildDisplayTimelineItems(
 }
 
 /**
- * Ids of the assistant replies that close a turn. Copy/Fork belong there and nowhere else: an
- * answer that the run keeps extending, or a message in the middle of a turn, is still in motion.
+ * One entry per turn, keyed by the reply that closes it, holding the turn's whole answer: every
+ * assistant message in order, joined the way a reader would paste it. Only that reply shows the
+ * action row, so it is the one place that can hand over the full answer instead of one paragraph.
  */
-export function finalAssistantReplyIds(
+export function turnCopies(
   transcript: readonly TimelineTranscriptItem[],
-): ReadonlySet<string> {
-  const ids = new Set<string>();
+): ReadonlyMap<string, string> {
+  const copies = new Map<string, string>();
   let turnStart = 0;
   for (let index = 0; index <= transcript.length; index += 1) {
     const item = transcript[index];
     if (index < transcript.length && !isUserMessage(item)) continue;
+    const texts: string[] = [];
     let lastReply: string | undefined;
     for (let cursor = turnStart; cursor < index; cursor += 1) {
       const entry = transcript[cursor];
-      if (entry?.kind === "message" && entry.role === "assistant") lastReply = entry.id;
+      if (entry?.kind !== "message" || entry.role !== "assistant") continue;
+      lastReply = entry.id;
+      if (entry.text.trim().length > 0) texts.push(entry.text);
     }
-    if (lastReply !== undefined) ids.add(lastReply);
+    if (lastReply !== undefined && texts.length > 0) copies.set(lastReply, texts.join("\n\n"));
     turnStart = index + 1;
   }
-  return ids;
+  return copies;
 }
 
 function isWorkRow(item: DisplayTimelineItem): item is TimelineToolCall | TimelineActivity {

@@ -66,6 +66,7 @@ export function TimelineItem({
   onOpenAnnotation,
   showMessageActions,
   canForkFromMessage,
+  turnCopyText,
 }: {
   readonly item: DisplayTimelineItem;
   readonly expandedToolCallIds?: ReadonlySet<string>;
@@ -86,6 +87,8 @@ export function TimelineItem({
   readonly showMessageActions?: boolean;
   /** Whether this reply is the turn's fork point; forking mid-turn says nothing useful. */
   readonly canForkFromMessage?: boolean;
+  /** The turn's whole answer, which the closing reply's Copy hands over. */
+  readonly turnCopyText?: string;
 }) {
   switch (item.kind) {
     case "turn-marker":
@@ -107,6 +110,7 @@ export function TimelineItem({
           onOpenAnnotation={onOpenAnnotation}
           showActions={showMessageActions ?? false}
           canFork={canForkFromMessage ?? false}
+          turnCopyText={turnCopyText}
         />
       );
     case "activity":
@@ -218,6 +222,7 @@ function TimelineMessage({
   onOpenAnnotation,
   showActions,
   canFork,
+  turnCopyText,
 }: {
   readonly item: SessionTranscriptMessage;
   readonly sourceMessageIndex?: number;
@@ -229,6 +234,7 @@ function TimelineMessage({
   readonly onOpenAnnotation?: OpenAnnotation;
   readonly showActions: boolean;
   readonly canFork: boolean;
+  readonly turnCopyText?: string;
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
   const crossProject = useMemo(
@@ -313,10 +319,9 @@ function TimelineMessage({
     );
   }
 
-  // Copy belongs to every settled reply: a turn's answer can span several messages, and the reader
-  // wants the paragraph they are looking at. Fork belongs to the reply that closes the turn, since
-  // forking mid-turn has no meaning. The row keeps its place while hidden, so a run ending does not
-  // shift the transcript.
+  // Only the reply that closes a turn shows the row: its Copy hands over the turn's whole answer,
+  // and its Fork is the one fork point that means anything. The row keeps its place while hidden, so
+  // a run ending does not shift the transcript.
   const forkable = canFork && sourceMessageIndex !== undefined;
   return (
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
@@ -328,7 +333,7 @@ function TimelineMessage({
       />
       {showActions ? (
         <div className="timeline-item__actions timeline-item__actions--persistent">
-          <CopyMessageButton text={item.text} testId="copy-assistant-message" />
+          <CopyMessageButton text={turnCopyText ?? item.text} testId="copy-assistant-message" />
           {forkable ? (
             <button
               type="button"

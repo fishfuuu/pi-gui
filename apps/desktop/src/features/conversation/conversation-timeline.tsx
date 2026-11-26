@@ -23,7 +23,7 @@ import type { RunExtensionAction } from "./extension-card";
 import { TimelineItem } from "./timeline-item";
 import { sameRowContent, sameWorkGroup, type TimelineRow } from "./timeline-layout";
 import type { OpenTurnChange } from "./turn-changes-card";
-import { finalAssistantReplyIds } from "./timeline-turns";
+import { turnCopies } from "./timeline-turns";
 import type { WorkspaceFileLine } from "./workspace-file-line";
 import { SparkIcon } from "../../ui/icons";
 
@@ -127,7 +127,7 @@ export function ConversationTimeline({
       return new Set([...current].filter((id) => available.has(id)));
     });
   }, [transcript]);
-  const actionMessageIds = useMemo(() => finalAssistantReplyIds(transcript), [transcript]);
+  const turnCopyByReplyId = useMemo(() => turnCopies(transcript), [transcript]);
   const renderedMessageIndexById = useMemo(() => {
     const indices = new Map<string, number>();
     let index = 0;
@@ -205,8 +205,9 @@ export function ConversationTimeline({
                       NO_MARKERS
                     }
                     onOpenAnnotation={annotationSelection.openAnnotation}
-                    showMessageActions={!running}
-                    canForkFromMessage={!running && actionMessageIds.has(item.id)}
+                    showMessageActions={!running && turnCopyByReplyId.has(item.id)}
+                    canForkFromMessage={!running && turnCopyByReplyId.has(item.id)}
+                    turnCopyText={turnCopyByReplyId.get(item.id)}
                     scheduledOrigin={
                       item.kind === "message" ? scheduledOrigins?.get(item.id) : undefined
                     }
@@ -317,6 +318,7 @@ interface MeasuredTimelineItemProps {
   readonly onOpenAnnotation: OpenAnnotation;
   readonly showMessageActions: boolean;
   readonly canForkFromMessage: boolean;
+  readonly turnCopyText?: string;
 }
 
 function MeasuredTimelineItemBase({
@@ -342,6 +344,7 @@ function MeasuredTimelineItemBase({
   onOpenAnnotation,
   showMessageActions,
   canForkFromMessage,
+  turnCopyText,
 }: MeasuredTimelineItemProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -394,6 +397,7 @@ function MeasuredTimelineItemBase({
           onOpenAnnotation={onOpenAnnotation}
           showMessageActions={showMessageActions}
           canForkFromMessage={canForkFromMessage}
+          turnCopyText={turnCopyText}
         />
       </div>
     </div>
@@ -491,6 +495,7 @@ function areMeasuredTimelineItemPropsEqual(
     prev.onOpenAnnotation === next.onOpenAnnotation &&
     prev.showMessageActions === next.showMessageActions &&
     prev.canForkFromMessage === next.canForkFromMessage &&
+    prev.turnCopyText === next.turnCopyText &&
     prev.scheduledOrigin?.taskId === next.scheduledOrigin?.taskId
   );
 }
