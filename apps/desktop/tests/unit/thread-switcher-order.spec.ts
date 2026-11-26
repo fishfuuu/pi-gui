@@ -22,7 +22,6 @@ function entry(workspaceId: string, sessionId: string): ThreadListEntry {
     session,
     environment: { kind: "local", label: "Local" },
     contextLabel: workspaceId,
-    contextPath: `/tmp/${workspaceId}`,
   };
 }
 
