@@ -26,6 +26,11 @@ import { SentAnnotations } from "./annotations/sent-annotations";
 import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { MessageMarkdown } from "./message-markdown";
+import {
+  backgroundTaskNotificationLabel,
+  isBackgroundTaskNotification,
+  summarizeBackgroundTaskNotification,
+} from "./background-task-notification";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
@@ -119,10 +124,60 @@ function unhandledTimelineItem(item: never): null {
 
 /** An extension message, drawn like terminal pi: its customType labels the markdown. */
 function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCustomMessage }) {
+  if (isBackgroundTaskNotification(item.customType)) {
+    return <BackgroundTaskNotificationItem item={item} />;
+  }
   return (
     <article className="timeline-item timeline-item--custom" data-testid="timeline-custom-message">
       <div className="timeline-item__custom-type">{item.customType}</div>
       <MessageMarkdown text={item.text} />
+    </article>
+  );
+}
+
+/**
+ * A background-task notification is a machine report, not conversation. Collapse it to one row
+ * so finished shell tasks stop reading as assistant turns, and keep the raw payload one click away.
+ */
+function BackgroundTaskNotificationItem({
+  item,
+}: {
+  readonly item: SessionTranscriptCustomMessage;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const summary = useMemo(() => summarizeBackgroundTaskNotification(item.text), [item.text]);
+  const toneClass =
+    summary.tone === "failed" ? "timeline-bg-task--failed" : "timeline-bg-task--completed";
+  return (
+    <article
+      className={`timeline-item timeline-item--custom timeline-bg-task ${toneClass}`}
+      data-testid="timeline-bg-task-notification"
+    >
+      <button
+        className="timeline-bg-task__summary"
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <span
+          className={`timeline-bg-task__chevron ${expanded ? "timeline-bg-task__chevron--expanded" : ""}`}
+        >
+          <ChevronRightIcon />
+        </span>
+        <span className="timeline-bg-task__glyph" aria-hidden="true">
+          <TerminalIcon />
+        </span>
+        <span className="timeline-bg-task__label">{backgroundTaskNotificationLabel(summary)}</span>
+      </button>
+      {expanded ? (
+        <div className="timeline-bg-task__body">
+          {summary.error ? <div className="timeline-bg-task__error">{summary.error}</div> : null}
+          {summary.outputFile ? (
+            <div className="timeline-bg-task__output">{summary.outputFile}</div>
+          ) : null}
+          <pre className="timeline-bg-task__raw">{item.text}</pre>
+        </div>
+      ) : null}
     </article>
   );
 }

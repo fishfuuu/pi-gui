@@ -1144,3 +1144,86 @@
 .timeline-tool__image img {
   object-fit: contain;
 }
+
+/* A background-task notification is a machine report, not a turn: one quiet row with the raw
+ * payload behind the chevron. */
+.timeline-item.timeline-bg-task {
+  margin: 2px 0;
+}
+
+.timeline-bg-task__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.timeline-bg-task__summary:hover {
+  color: var(--foreground);
+}
+
+.timeline-bg-task__chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  transition: transform 120ms ease;
+}
+
+.timeline-bg-task__chevron--expanded {
+  transform: rotate(90deg);
+}
+
+.timeline-bg-task__glyph {
+  display: inline-flex;
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+.timeline-bg-task__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-bg-task--failed .timeline-bg-task__summary {
+  color: var(--error, #c2503f);
+}
+
+.timeline-bg-task__body {
+  margin: 4px 0 6px 22px;
+  padding-left: 10px;
+  border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.timeline-bg-task__error {
+  color: var(--error, #c2503f);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.timeline-bg-task__output {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.timeline-bg-task__raw {
+  margin: 6px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
