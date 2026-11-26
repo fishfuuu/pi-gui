@@ -1,8 +1,11 @@
 import type { TurnChangeSummary } from "../../../contracts/review";
 import type {
   DisplayTimelineItem,
+  TimelineActivity,
+  TimelineToolCall,
   TimelineTranscriptItem,
   TimelineTurnMarker,
+  TimelineWorkGroup,
 } from "../../../contracts/timeline-types";
 
 const MIN_WORKED_DURATION_MS = 1_000;
@@ -114,10 +117,63 @@ export function buildDisplayTimelineItems(
       result.push({ kind: "turn-changes", id: `turn-changes:${turn.checkpointId}`, turn });
     }
   }
+  const grouped = groupWorkRows(result, options.lastTurnRunning === true);
   if (options.lastTurnRunning) {
-    result.push({ kind: "working", id: "working-indicator", startedAt: options.runningSince });
+    grouped.push({ kind: "working", id: "working-indicator", startedAt: options.runningSince });
   }
-  return result;
+  return grouped;
+}
+
+function isWorkRow(item: DisplayTimelineItem): item is TimelineToolCall | TimelineActivity {
+  return item.kind === "tool" || item.kind === "activity";
+}
+
+/**
+ * Collapse each run of consecutive tool and activity rows into one group, so a turn that ran ten
+ * commands draws one block instead of ten full-width lines. A lone row keeps its own kind: wrapping
+ * it would add a frame without hiding anything. The run that ends the settled transcript while its
+ * turn still runs carries `running`, which is what the group's live elapsed header reads.
+ */
+function groupWorkRows(
+  items: readonly DisplayTimelineItem[],
+  lastTurnRunning: boolean,
+): DisplayTimelineItem[] {
+  let lastWorkIndex = -1;
+  items.forEach((item, index) => {
+    if (isWorkRow(item)) lastWorkIndex = index;
+  });
+
+  const grouped: DisplayTimelineItem[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    if (!item || !isWorkRow(item)) {
+      if (item) grouped.push(item);
+      continue;
+    }
+
+    let end = index + 1;
+    while (end < items.length && isWorkRow(items[end] as DisplayTimelineItem)) end += 1;
+    const rows = items.slice(index, end).filter(isWorkRow);
+    const last = end - 1;
+
+    if (rows.length < 2) {
+      grouped.push(item);
+      index = last;
+      continue;
+    }
+
+    const running = lastTurnRunning && last === lastWorkIndex;
+    const group: TimelineWorkGroup = {
+      kind: "work-group",
+      id: `work-group:${rows[0]?.id ?? String(index)}`,
+      startedAt: rows[0]?.createdAt ?? "",
+      ...(running ? { running: true } : {}),
+      items: rows,
+    };
+    grouped.push(group);
+    index = last;
+  }
+  return grouped;
 }
 
 function turnChangeCardPositions(

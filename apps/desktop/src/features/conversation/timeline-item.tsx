@@ -9,6 +9,7 @@ import type {
   TimelineToolCall,
   TimelineSummary,
   TimelineTurnMarker,
+  TimelineWorkGroup,
   TimelineWorkingIndicator,
 } from "../../../contracts/timeline-types";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
@@ -103,6 +104,15 @@ export function TimelineItem({
           item={item}
           expanded={expandedToolCallIds?.has(item.callId) ?? false}
           onToggle={onToggleToolCall}
+          onViewFileInDiff={onViewFileInDiff}
+        />
+      );
+    case "work-group":
+      return (
+        <TimelineWorkGroupItem
+          item={item}
+          expandedToolCallIds={expandedToolCallIds}
+          onToggleToolCall={onToggleToolCall}
           onViewFileInDiff={onViewFileInDiff}
         />
       );
@@ -345,6 +355,49 @@ function CopyMessageButton({ text, testId }: { readonly text: string; readonly t
       <CopyIcon />
       <span className="timeline-item__action-label">{copied ? "Copied" : "Copy"}</span>
     </button>
+  );
+}
+
+/**
+ * One turn's tool rows, collapsed into a single block so a run of shell commands stops reading as
+ * a wall of separate lines. Each row still expands on its own; the expanded list scrolls inside a
+ * bounded window instead of pushing the reply below it off screen.
+ */
+function TimelineWorkGroupItem({
+  item,
+  expandedToolCallIds,
+  onToggleToolCall,
+  onViewFileInDiff,
+}: {
+  readonly item: TimelineWorkGroup;
+  readonly expandedToolCallIds?: ReadonlySet<string>;
+  readonly onToggleToolCall?: (callId: string) => void;
+  readonly onViewFileInDiff?: (path: string) => void;
+}) {
+  const runningLabel = useRunningLabel(item.running ? item.startedAt : undefined);
+  return (
+    <div className="timeline-work-group" data-testid="timeline-work-group">
+      {item.running ? (
+        <div className="timeline-work-group__header" data-testid="timeline-work-group-header">
+          {runningLabel}
+        </div>
+      ) : null}
+      <div className="timeline-work-group__rows">
+        {item.items.map((row) =>
+          row.kind === "tool" ? (
+            <TimelineToolCallItem
+              key={row.id}
+              item={row}
+              expanded={expandedToolCallIds?.has(row.callId) ?? false}
+              onToggle={onToggleToolCall}
+              onViewFileInDiff={onViewFileInDiff}
+            />
+          ) : (
+            <TimelineActivityItem key={row.id} item={row} />
+          ),
+        )}
+      </div>
+    </div>
   );
 }
 

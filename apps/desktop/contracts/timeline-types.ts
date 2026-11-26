@@ -80,6 +80,19 @@ export interface TimelineTurnChanges {
 }
 
 /**
+ * A turn's run of tool and activity rows, collapsed so a long sequence of shell commands reads as
+ * one block instead of one line per command. `running` marks the group that ends the transcript
+ * while its turn is still going: only that group needs a live elapsed header.
+ */
+export interface TimelineWorkGroup {
+  readonly kind: "work-group";
+  readonly id: string;
+  readonly startedAt: string;
+  readonly running?: boolean;
+  readonly items: readonly (TimelineToolCall | TimelineActivity)[];
+}
+
+/**
  * A derived, view-only "Working" line kept at the bottom of the turn that is still running, so
  * it stays under the latest tool row or reply text. `startedAt` is when the run began.
  */
@@ -90,4 +103,8 @@ export interface TimelineWorkingIndicator {
 }
 
 export type DisplayTimelineItem =
-  TimelineTranscriptItem | TimelineTurnMarker | TimelineTurnChanges | TimelineWorkingIndicator;
+  | TimelineTranscriptItem
+  | TimelineTurnMarker
+  | TimelineTurnChanges
+  | TimelineWorkGroup
+  | TimelineWorkingIndicator;

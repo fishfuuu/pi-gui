@@ -21,7 +21,7 @@ import type { TranscriptAnnotations } from "./annotations/use-transcript-annotat
 import { ThreadSearchBar } from "./thread-search";
 import type { RunExtensionAction } from "./extension-card";
 import { TimelineItem } from "./timeline-item";
-import { sameRowContent, type TimelineRow } from "./timeline-layout";
+import { sameRowContent, sameWorkGroup, type TimelineRow } from "./timeline-layout";
 import type { OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
 import { SparkIcon } from "../../ui/icons";
@@ -403,6 +403,9 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
       a.detail === b.detail &&
       a.metadata === b.metadata
     );
+  }
+  if (a.kind === "work-group" && b.kind === "work-group") {
+    return sameWorkGroup(a, b);
   }
   if (a.kind === "activity" && b.kind === "activity") {
     return (

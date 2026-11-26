@@ -1168,7 +1168,7 @@
 }
 
 .timeline-bg-task__summary:hover {
-  color: var(--foreground);
+  color: var(--ink);
 }
 
 .timeline-bg-task__chevron {
@@ -1195,7 +1195,7 @@
 }
 
 .timeline-bg-task--failed .timeline-bg-task__summary {
-  color: var(--error, #c2503f);
+  color: var(--error);
 }
 
 .timeline-bg-task__body {
@@ -1205,7 +1205,7 @@
 }
 
 .timeline-bg-task__error {
-  color: var(--error, #c2503f);
+  color: var(--error);
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -1226,4 +1226,26 @@
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* One turn's tool rows: a bounded, scrollable window so a long run of commands cannot push the
+ * reply below it off screen. Rows keep their own expand chevron. */
+.timeline-work-group {
+  margin: 2px 0 4px;
+  min-width: 0;
+}
+
+.timeline-work-group__header {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.timeline-work-group__rows {
+  max-height: 20rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
 }

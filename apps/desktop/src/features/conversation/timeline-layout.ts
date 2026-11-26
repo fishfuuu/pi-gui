@@ -1,5 +1,5 @@
 import type { ExtensionCard } from "@pi-gui/session-driver";
-import type { DisplayTimelineItem } from "../../../contracts/timeline-types";
+import type { DisplayTimelineItem, TimelineWorkGroup } from "../../../contracts/timeline-types";
 
 export interface ReadingAnchor {
   readonly rowId: string;
@@ -36,6 +36,9 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
       return item.presentation === "divider" ? 44 : 38;
     case "activity":
       return 38;
+    // A group is a bounded window: the header when it runs live, and at most the scroll cap.
+    case "work-group":
+      return (item.running ? 20 : 0) + Math.min(item.items.length * 44, 320) + 4;
     default:
       return unhandledKind(item, 38);
   }
@@ -85,9 +88,35 @@ export function sameRowContent(a: DisplayTimelineItem, b: DisplayTimelineItem): 
     // The elapsed time ticks but never changes the line's height.
     case "working":
       return true;
+    case "work-group":
+      return b.kind === a.kind && sameWorkGroup(a, b);
     default:
       return unhandledKind(a, false);
   }
+}
+
+/**
+ * Two renderings of the same collapsed group. Grouping rebuilds the rows array on every transcript
+ * update, so identity says nothing; what changes a drawn row is its status and its derived strings.
+ */
+export function sameWorkGroup(a: TimelineWorkGroup, b: TimelineWorkGroup): boolean {
+  if (a.running !== b.running || a.items.length !== b.items.length) return false;
+  return a.items.every((row, index) => {
+    const other = b.items[index];
+    if (!other || row.kind !== other.kind) return false;
+    if (row.kind === "tool" && other.kind === "tool") {
+      return (
+        row.status === other.status &&
+        row.label === other.label &&
+        row.detail === other.detail &&
+        row.metadata === other.metadata
+      );
+    }
+    if (row.kind === "activity" && other.kind === "activity") {
+      return row.label === other.label && row.detail === other.detail;
+    }
+    return true;
+  });
 }
 
 function sameCard(a: ExtensionCard, b: ExtensionCard): boolean {

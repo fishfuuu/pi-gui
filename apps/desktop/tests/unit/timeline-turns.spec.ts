@@ -38,8 +38,8 @@ test("the marker sits directly above the turn's final assistant reply", () => {
   expect(ids(transcript)).toEqual([
     "u1",
     "a1",
-    "t1",
-    "t2",
+    // Consecutive tool rows collapse into one group, so the marker still sits directly above the reply.
+    "work-group:t1",
     "turn-marker:u1",
     "a2",
     "u2",
@@ -153,6 +153,7 @@ test("the working line follows the running turn's newest row and carries the run
   const grown = buildDisplayTimelineItems([...transcript, tool("t2", 8)], {
     lastTurnRunning: true,
   });
-  expect(grown.map((item) => item.id)).toEqual(["u1", "a1", "t1", "t2", "working-indicator"]);
+  // Two tool rows become one group; the working line still closes the timeline under it.
+  expect(grown.map((item) => item.id)).toEqual(["u1", "a1", "work-group:t1", "working-indicator"]);
   expect(ids(transcript)).not.toContain("working-indicator");
 });
