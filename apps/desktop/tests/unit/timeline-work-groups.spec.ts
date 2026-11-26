@@ -109,8 +109,8 @@ test.describe("timeline work groups", () => {
   });
 });
 
-test.describe("Copy/Fork ownership", () => {
-  test("only the reply that closes a turn owns the action row", () => {
+test.describe("Fork ownership", () => {
+  test("only the reply that closes a turn is a fork point", () => {
     const ids = finalAssistantReplyIds([
       user("u1", "2026-11-26T00:00:00Z"),
       reply("a1", "2026-11-26T00:00:02Z"),

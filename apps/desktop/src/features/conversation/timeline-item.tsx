@@ -65,6 +65,7 @@ export function TimelineItem({
   annotationMarkers,
   onOpenAnnotation,
   showMessageActions,
+  canForkFromMessage,
 }: {
   readonly item: DisplayTimelineItem;
   readonly expandedToolCallIds?: ReadonlySet<string>;
@@ -81,8 +82,10 @@ export function TimelineItem({
   readonly onExtensionAction?: RunExtensionAction;
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
-  /** Whether this reply owns the turn's Copy/Fork row; only the closing reply of a settled turn does. */
+  /** Whether this reply shows its action row at all; a streaming run hides every row. */
   readonly showMessageActions?: boolean;
+  /** Whether this reply is the turn's fork point; forking mid-turn says nothing useful. */
+  readonly canForkFromMessage?: boolean;
 }) {
   switch (item.kind) {
     case "turn-marker":
@@ -103,6 +106,7 @@ export function TimelineItem({
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
           showActions={showMessageActions ?? false}
+          canFork={canForkFromMessage ?? false}
         />
       );
     case "activity":
@@ -213,6 +217,7 @@ function TimelineMessage({
   annotationMarkers,
   onOpenAnnotation,
   showActions,
+  canFork,
 }: {
   readonly item: SessionTranscriptMessage;
   readonly sourceMessageIndex?: number;
@@ -223,6 +228,7 @@ function TimelineMessage({
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
   readonly showActions: boolean;
+  readonly canFork: boolean;
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
   const crossProject = useMemo(
@@ -307,10 +313,11 @@ function TimelineMessage({
     );
   }
 
-  // Only the reply that closes a settled turn shows Copy/Fork, so a run in progress does not
-  // scatter action rows through the transcript. The row keeps its place while hidden, so the turn
-  // does not jump when the run ends and the buttons appear.
-  const forkable = sourceMessageIndex !== undefined;
+  // Copy belongs to every settled reply: a turn's answer can span several messages, and the reader
+  // wants the paragraph they are looking at. Fork belongs to the reply that closes the turn, since
+  // forking mid-turn has no meaning. The row keeps its place while hidden, so a run ending does not
+  // shift the transcript.
+  const forkable = canFork && sourceMessageIndex !== undefined;
   return (
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
       <MessageMarkdown

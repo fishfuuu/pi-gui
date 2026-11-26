@@ -205,7 +205,8 @@ export function ConversationTimeline({
                       NO_MARKERS
                     }
                     onOpenAnnotation={annotationSelection.openAnnotation}
-                    showMessageActions={!running && actionMessageIds.has(item.id)}
+                    showMessageActions={!running}
+                    canForkFromMessage={!running && actionMessageIds.has(item.id)}
                     scheduledOrigin={
                       item.kind === "message" ? scheduledOrigins?.get(item.id) : undefined
                     }
@@ -315,6 +316,7 @@ interface MeasuredTimelineItemProps {
   readonly annotationMarkers: readonly AnnotationMarker[];
   readonly onOpenAnnotation: OpenAnnotation;
   readonly showMessageActions: boolean;
+  readonly canForkFromMessage: boolean;
 }
 
 function MeasuredTimelineItemBase({
@@ -339,6 +341,7 @@ function MeasuredTimelineItemBase({
   annotationMarkers,
   onOpenAnnotation,
   showMessageActions,
+  canForkFromMessage,
 }: MeasuredTimelineItemProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -390,6 +393,7 @@ function MeasuredTimelineItemBase({
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
           showMessageActions={showMessageActions}
+          canForkFromMessage={canForkFromMessage}
         />
       </div>
     </div>
@@ -486,6 +490,7 @@ function areMeasuredTimelineItemPropsEqual(
     prev.annotationMarkers === next.annotationMarkers &&
     prev.onOpenAnnotation === next.onOpenAnnotation &&
     prev.showMessageActions === next.showMessageActions &&
+    prev.canForkFromMessage === next.canForkFromMessage &&
     prev.scheduledOrigin?.taskId === next.scheduledOrigin?.taskId
   );
 }
