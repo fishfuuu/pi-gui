@@ -1228,22 +1228,59 @@
   word-break: break-word;
 }
 
-/* One turn's tool rows: a bounded, scrollable window so a long run of commands cannot push the
- * reply below it off screen. Rows keep their own expand chevron. */
+/* One turn's tool rows behind a single header: collapsed by default, and the expanded list
+ * scrolls inside a bounded window so a long run cannot push the reply off screen. */
 .timeline-work-group {
   margin: 2px 0 4px;
   min-width: 0;
 }
 
-.timeline-work-group__header {
-  margin-bottom: 2px;
+.timeline-work-group__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.timeline-work-group__summary:hover {
+  color: var(--ink);
+}
+
+.timeline-work-group__chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  transition: transform 120ms ease;
+}
+
+.timeline-work-group__chevron--expanded {
+  transform: rotate(90deg);
+}
+
+.timeline-work-group__label {
+  flex: 0 0 auto;
+}
+
+.timeline-work-group__detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .timeline-work-group__rows {
+  margin: 4px 0 2px 8px;
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   max-height: 20rem;
   overflow-y: auto;
   overscroll-behavior: contain;

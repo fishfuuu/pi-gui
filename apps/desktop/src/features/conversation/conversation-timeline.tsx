@@ -106,6 +106,17 @@ export function ConversationTimeline({
       }),
     [],
   );
+  const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<Set<string>>(() => new Set());
+  const toggleWorkGroup = useCallback(
+    (id: string) =>
+      setExpandedWorkGroupIds((current) => {
+        const next = new Set(current);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      }),
+    [],
+  );
   useLayoutEffect(() => {
     const available = new Set(
       transcript.filter((item) => item.kind === "tool").map((item) => item.callId),
@@ -175,6 +186,8 @@ export function ConversationTimeline({
                     generation={viewport.layoutGeneration}
                     expandedToolCallIds={expandedToolCallIds}
                     onToggleToolCall={toggleToolCall}
+                    expandedWorkGroupIds={expandedWorkGroupIds}
+                    onToggleWorkGroup={toggleWorkGroup}
                     onViewFileInDiff={onViewFileInDiff}
                     onOpenTurnChange={onOpenTurnChange}
                     sourceMessageIndex={renderedMessageIndexById.get(item.id)}
@@ -286,6 +299,8 @@ interface MeasuredTimelineItemProps {
   readonly generation: number;
   readonly expandedToolCallIds: ReadonlySet<string>;
   readonly onToggleToolCall: (callId: string) => void;
+  readonly expandedWorkGroupIds: ReadonlySet<string>;
+  readonly onToggleWorkGroup: (groupId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly onOpenTurnChange?: OpenTurnChange;
   readonly sourceMessageIndex?: number;
@@ -307,6 +322,8 @@ function MeasuredTimelineItemBase({
   generation,
   expandedToolCallIds,
   onToggleToolCall,
+  expandedWorkGroupIds,
+  onToggleWorkGroup,
   onViewFileInDiff,
   onOpenTurnChange,
   sourceMessageIndex,
@@ -355,6 +372,8 @@ function MeasuredTimelineItemBase({
           item={item}
           expandedToolCallIds={expandedToolCallIds}
           onToggleToolCall={onToggleToolCall}
+          expandedWorkGroupIds={expandedWorkGroupIds}
+          onToggleWorkGroup={onToggleWorkGroup}
           onViewFileInDiff={onViewFileInDiff}
           onOpenTurnChange={onOpenTurnChange}
           sourceMessageIndex={sourceMessageIndex}
@@ -449,6 +468,8 @@ function areMeasuredTimelineItemPropsEqual(
     prev.onHeightChange === next.onHeightChange &&
     prev.expandedToolCallIds === next.expandedToolCallIds &&
     prev.onToggleToolCall === next.onToggleToolCall &&
+    prev.expandedWorkGroupIds === next.expandedWorkGroupIds &&
+    prev.onToggleWorkGroup === next.onToggleWorkGroup &&
     prev.onViewFileInDiff === next.onViewFileInDiff &&
     prev.onOpenTurnChange === next.onOpenTurnChange &&
     prev.sourceMessageIndex === next.sourceMessageIndex &&

@@ -17,6 +17,7 @@ import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
 import { useRunningLabel } from "./hooks/use-running-label";
+import { formatWorkedDuration, workGroupHeader } from "./work-group-label";
 import {
   AnnotationMarkers,
   type AnnotationMarker,
@@ -51,6 +52,8 @@ export function TimelineItem({
   item,
   expandedToolCallIds,
   onToggleToolCall,
+  expandedWorkGroupIds,
+  onToggleWorkGroup,
   onViewFileInDiff,
   sourceMessageIndex,
   onForkFromMessage,
@@ -65,6 +68,8 @@ export function TimelineItem({
   readonly item: DisplayTimelineItem;
   readonly expandedToolCallIds?: ReadonlySet<string>;
   readonly onToggleToolCall?: (callId: string) => void;
+  readonly expandedWorkGroupIds?: ReadonlySet<string>;
+  readonly onToggleWorkGroup?: (groupId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly sourceMessageIndex?: number;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
@@ -111,6 +116,8 @@ export function TimelineItem({
       return (
         <TimelineWorkGroupItem
           item={item}
+          expanded={expandedWorkGroupIds?.has(item.id) ?? false}
+          onToggle={onToggleWorkGroup}
           expandedToolCallIds={expandedToolCallIds}
           onToggleToolCall={onToggleToolCall}
           onViewFileInDiff={onViewFileInDiff}
@@ -359,44 +366,65 @@ function CopyMessageButton({ text, testId }: { readonly text: string; readonly t
 }
 
 /**
- * One turn's tool rows, collapsed into a single block so a run of shell commands stops reading as
- * a wall of separate lines. Each row still expands on its own; the expanded list scrolls inside a
- * bounded window instead of pushing the reply below it off screen.
+ * One turn's tool rows behind a single header, collapsed by default: a run of shell commands reads
+ * as one line until the user asks for it, and the expanded list scrolls inside a bounded window
+ * instead of pushing the reply off screen.
  */
 function TimelineWorkGroupItem({
   item,
+  expanded,
+  onToggle,
   expandedToolCallIds,
   onToggleToolCall,
   onViewFileInDiff,
 }: {
   readonly item: TimelineWorkGroup;
+  readonly expanded: boolean;
+  readonly onToggle?: (groupId: string) => void;
   readonly expandedToolCallIds?: ReadonlySet<string>;
   readonly onToggleToolCall?: (callId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
 }) {
   const runningLabel = useRunningLabel(item.running ? item.startedAt : undefined);
+  const header = useMemo(
+    () => workGroupHeader(item.items, item.running ? { runningLabel } : {}),
+    [item.items, item.running, runningLabel],
+  );
   return (
     <div className="timeline-work-group" data-testid="timeline-work-group">
-      {item.running ? (
-        <div className="timeline-work-group__header" data-testid="timeline-work-group-header">
-          {runningLabel}
+      <button
+        className="timeline-work-group__summary"
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => onToggle?.(item.id)}
+      >
+        <span
+          className={`timeline-work-group__chevron ${expanded ? "timeline-work-group__chevron--expanded" : ""}`}
+        >
+          <ChevronRightIcon />
+        </span>
+        <span className="timeline-work-group__label">{header.label}</span>
+        {header.detail ? (
+          <span className="timeline-work-group__detail">{header.detail}</span>
+        ) : null}
+      </button>
+      {expanded ? (
+        <div className="timeline-work-group__rows">
+          {item.items.map((row) =>
+            row.kind === "tool" ? (
+              <TimelineToolCallItem
+                key={row.id}
+                item={row}
+                expanded={expandedToolCallIds?.has(row.callId) ?? false}
+                onToggle={onToggleToolCall}
+                onViewFileInDiff={onViewFileInDiff}
+              />
+            ) : (
+              <TimelineActivityItem key={row.id} item={row} />
+            ),
+          )}
         </div>
       ) : null}
-      <div className="timeline-work-group__rows">
-        {item.items.map((row) =>
-          row.kind === "tool" ? (
-            <TimelineToolCallItem
-              key={row.id}
-              item={row}
-              expanded={expandedToolCallIds?.has(row.callId) ?? false}
-              onToggle={onToggleToolCall}
-              onViewFileInDiff={onViewFileInDiff}
-            />
-          ) : (
-            <TimelineActivityItem key={row.id} item={row} />
-          ),
-        )}
-      </div>
     </div>
   );
 }
@@ -647,21 +675,6 @@ function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator
       <span className="timeline-working__label">{label}</span>
     </div>
   );
-}
-
-function formatWorkedDuration(durationMs: number): string {
-  const totalSeconds = Math.max(1, Math.round(durationMs / 1000));
-  if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
-  }
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  if (minutes < 60) {
-    return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
-  }
-  const hours = Math.floor(minutes / 60);
-  const remMinutes = minutes % 60;
-  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
 }
 
 function TimelineSummaryItem({ item }: { readonly item: TimelineSummary }) {
