@@ -124,6 +124,29 @@ export function buildDisplayTimelineItems(
   return grouped;
 }
 
+/**
+ * Ids of the assistant replies that close a turn. Copy/Fork belong there and nowhere else: an
+ * answer that the run keeps extending, or a message in the middle of a turn, is still in motion.
+ */
+export function finalAssistantReplyIds(
+  transcript: readonly TimelineTranscriptItem[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  let turnStart = 0;
+  for (let index = 0; index <= transcript.length; index += 1) {
+    const item = transcript[index];
+    if (index < transcript.length && !isUserMessage(item)) continue;
+    let lastReply: string | undefined;
+    for (let cursor = turnStart; cursor < index; cursor += 1) {
+      const entry = transcript[cursor];
+      if (entry?.kind === "message" && entry.role === "assistant") lastReply = entry.id;
+    }
+    if (lastReply !== undefined) ids.add(lastReply);
+    turnStart = index + 1;
+  }
+  return ids;
+}
+
 function isWorkRow(item: DisplayTimelineItem): item is TimelineToolCall | TimelineActivity {
   return item.kind === "tool" || item.kind === "activity";
 }

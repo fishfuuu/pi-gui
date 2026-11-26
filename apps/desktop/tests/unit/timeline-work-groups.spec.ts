@@ -4,7 +4,10 @@ import type {
   TimelineTranscriptItem,
   TimelineWorkGroup,
 } from "../../contracts/timeline-types";
-import { buildDisplayTimelineItems } from "../../src/features/conversation/timeline-turns";
+import {
+  buildDisplayTimelineItems,
+  finalAssistantReplyIds,
+} from "../../src/features/conversation/timeline-turns";
 
 const user = (id: string, at: string): TimelineTranscriptItem => ({
   kind: "message",
@@ -103,5 +106,31 @@ test.describe("timeline work groups", () => {
     expect(groups[1]?.running).toBe(true);
     // The working line still closes the timeline under the group it belongs to.
     expect(items.at(-1)?.kind).toBe("working");
+  });
+});
+
+test.describe("Copy/Fork ownership", () => {
+  test("only the reply that closes a turn owns the action row", () => {
+    const ids = finalAssistantReplyIds([
+      user("u1", "2026-11-26T00:00:00Z"),
+      reply("a1", "2026-11-26T00:00:02Z"),
+      tool("t1", "2026-11-26T00:00:03Z"),
+      reply("a2", "2026-11-26T00:00:05Z"),
+      user("u2", "2026-11-26T00:00:09Z"),
+      reply("a3", "2026-11-26T00:00:11Z"),
+    ]);
+
+    expect([...ids].sort()).toEqual(["a2", "a3"]);
+  });
+
+  test("a turn with no reply owns nothing and a trailing turn still counts", () => {
+    const ids = finalAssistantReplyIds([
+      user("u1", "2026-11-26T00:00:00Z"),
+      tool("t1", "2026-11-26T00:00:01Z"),
+      user("u2", "2026-11-26T00:00:02Z"),
+      reply("a2", "2026-11-26T00:00:03Z"),
+    ]);
+
+    expect([...ids]).toEqual(["a2"]);
   });
 });

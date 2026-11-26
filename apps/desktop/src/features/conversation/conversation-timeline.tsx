@@ -23,6 +23,7 @@ import type { RunExtensionAction } from "./extension-card";
 import { TimelineItem } from "./timeline-item";
 import { sameRowContent, sameWorkGroup, type TimelineRow } from "./timeline-layout";
 import type { OpenTurnChange } from "./turn-changes-card";
+import { finalAssistantReplyIds } from "./timeline-turns";
 import type { WorkspaceFileLine } from "./workspace-file-line";
 import { SparkIcon } from "../../ui/icons";
 
@@ -126,6 +127,7 @@ export function ConversationTimeline({
       return new Set([...current].filter((id) => available.has(id)));
     });
   }, [transcript]);
+  const actionMessageIds = useMemo(() => finalAssistantReplyIds(transcript), [transcript]);
   const renderedMessageIndexById = useMemo(() => {
     const indices = new Map<string, number>();
     let index = 0;
@@ -203,6 +205,7 @@ export function ConversationTimeline({
                       NO_MARKERS
                     }
                     onOpenAnnotation={annotationSelection.openAnnotation}
+                    showMessageActions={!running && actionMessageIds.has(item.id)}
                     scheduledOrigin={
                       item.kind === "message" ? scheduledOrigins?.get(item.id) : undefined
                     }
@@ -311,6 +314,7 @@ interface MeasuredTimelineItemProps {
   readonly workspacePath?: string;
   readonly annotationMarkers: readonly AnnotationMarker[];
   readonly onOpenAnnotation: OpenAnnotation;
+  readonly showMessageActions: boolean;
 }
 
 function MeasuredTimelineItemBase({
@@ -334,6 +338,7 @@ function MeasuredTimelineItemBase({
   workspacePath,
   annotationMarkers,
   onOpenAnnotation,
+  showMessageActions,
 }: MeasuredTimelineItemProps) {
   const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -384,6 +389,7 @@ function MeasuredTimelineItemBase({
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
+          showMessageActions={showMessageActions}
         />
       </div>
     </div>
@@ -479,6 +485,7 @@ function areMeasuredTimelineItemPropsEqual(
     prev.workspacePath === next.workspacePath &&
     prev.annotationMarkers === next.annotationMarkers &&
     prev.onOpenAnnotation === next.onOpenAnnotation &&
+    prev.showMessageActions === next.showMessageActions &&
     prev.scheduledOrigin?.taskId === next.scheduledOrigin?.taskId
   );
 }

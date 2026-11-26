@@ -2,7 +2,7 @@ import type { TimelineActivity, TimelineToolCall } from "../../../contracts/time
 
 type WorkRow = TimelineToolCall | TimelineActivity;
 
-/** A group's header copy: the running line while it works, otherwise a count plus its span. */
+/** A group's header copy: the running line while it works, otherwise just how many rows it holds. */
 export interface WorkGroupHeader {
   readonly label: string;
   readonly detail?: string;
@@ -18,22 +18,9 @@ export function workGroupHeader(
     const current = rows.at(-1);
     return { label: options.runningLabel, detail: current ? describeRow(current) : undefined };
   }
-  const spanMs = workGroupSpanMs(rows);
-  return {
-    label: count === 1 ? "1 action" : `${count} actions`,
-    detail: spanMs >= 1_000 ? formatWorkedDuration(spanMs) : undefined,
-  };
-}
-
-/** Wall-clock span the rows cover, from the first row's timestamp to the last one's. */
-export function workGroupSpanMs(rows: readonly WorkRow[]): number {
-  const first = rows[0];
-  const last = rows.at(-1);
-  if (!first || !last) return 0;
-  const start = Date.parse(first.createdAt);
-  const end = Date.parse(last.createdAt);
-  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return 0;
-  return end - start;
+  // No elapsed time here: the turn marker already reports how long the turn took, and a ticking
+  // or settled second count on every collapsed run is noise while reading the transcript.
+  return { label: count === 1 ? "1 action" : `${count} actions` };
 }
 
 function describeRow(row: WorkRow): string {

@@ -3,7 +3,6 @@ import type { TimelineToolCall } from "../../contracts/timeline-types";
 import {
   formatWorkedDuration,
   workGroupHeader,
-  workGroupSpanMs,
 } from "../../src/features/conversation/work-group-label";
 
 const tool = (id: string, at: string, label = id): TimelineToolCall => ({
@@ -17,41 +16,28 @@ const tool = (id: string, at: string, label = id): TimelineToolCall => ({
 });
 
 test.describe("work group header", () => {
-  test("counts settled rows and reports the span they cover", () => {
+  test("counts settled rows and reports no elapsed time", () => {
     const rows = [
       tool("t1", "2026-11-26T00:00:00Z"),
       tool("t2", "2026-11-26T00:00:05Z"),
       tool("t3", "2026-11-26T00:00:12Z"),
     ];
 
-    expect(workGroupSpanMs(rows)).toBe(12_000);
-    expect(workGroupHeader(rows)).toEqual({ label: "3 actions", detail: "12s" });
+    // The turn marker owns the duration; a collapsed run only says how much work it hides.
+    expect(workGroupHeader(rows)).toEqual({ label: "3 actions" });
+    expect(workGroupHeader([rows[0]!])).toEqual({ label: "1 action" });
   });
 
-  test("a single row still reads as one action and hides a sub-second span", () => {
-    const rows = [tool("t1", "2026-11-26T00:00:00Z"), tool("t2", "2026-11-26T00:00:00.400Z")];
-
-    expect(workGroupHeader([rows[0]!])).toEqual({ label: "1 action", detail: undefined });
-    expect(workGroupHeader(rows)).toEqual({ label: "2 actions", detail: undefined });
-  });
-
-  test("while running, names the live elapsed time and the current action", () => {
+  test("while running, names the state and the current action without a ticking clock", () => {
     const rows = [
       tool("t1", "2026-11-26T00:00:00Z", "Background Run: pytest"),
       tool("t2", "2026-11-26T00:00:05Z", "Background Logs: pytest"),
     ];
 
-    expect(workGroupHeader(rows, { runningLabel: "Working for 1m 4s" })).toEqual({
-      label: "Working for 1m 4s",
+    expect(workGroupHeader(rows, { runningLabel: "Working" })).toEqual({
+      label: "Working",
       detail: "Background Logs: pytest",
     });
-  });
-
-  test("unparsable timestamps never fabricate a span", () => {
-    const rows = [tool("t1", "not-a-date"), tool("t2", "also-not-a-date")];
-
-    expect(workGroupSpanMs(rows)).toBe(0);
-    expect(workGroupHeader(rows).detail).toBeUndefined();
   });
 });
 

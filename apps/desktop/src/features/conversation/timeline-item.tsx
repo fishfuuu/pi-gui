@@ -64,6 +64,7 @@ export function TimelineItem({
   onExtensionAction,
   annotationMarkers,
   onOpenAnnotation,
+  showMessageActions,
 }: {
   readonly item: DisplayTimelineItem;
   readonly expandedToolCallIds?: ReadonlySet<string>;
@@ -80,6 +81,8 @@ export function TimelineItem({
   readonly onExtensionAction?: RunExtensionAction;
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
+  /** Whether this reply owns the turn's Copy/Fork row; only the closing reply of a settled turn does. */
+  readonly showMessageActions?: boolean;
 }) {
   switch (item.kind) {
     case "turn-marker":
@@ -99,6 +102,7 @@ export function TimelineItem({
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
+          showActions={showMessageActions ?? false}
         />
       );
     case "activity":
@@ -208,6 +212,7 @@ function TimelineMessage({
   onOpenWorkspaceFileLine,
   annotationMarkers,
   onOpenAnnotation,
+  showActions,
 }: {
   readonly item: SessionTranscriptMessage;
   readonly sourceMessageIndex?: number;
@@ -217,6 +222,7 @@ function TimelineMessage({
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
+  readonly showActions: boolean;
 }) {
   const articleRef = useRef<HTMLElement | null>(null);
   const crossProject = useMemo(
@@ -301,9 +307,9 @@ function TimelineMessage({
     );
   }
 
-  // The row stays while a run streams (Fork is disabled then), so the transcript never
-  // shifts by the row's height when a run starts or ends.
-  const forkable = sourceMessageIndex !== undefined;
+  // Only the reply that closes a settled turn carries Copy/Fork, so a run in progress does not
+  // scatter action rows through the transcript.
+  const forkable = showActions && sourceMessageIndex !== undefined;
   return (
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
       <MessageMarkdown
@@ -312,27 +318,29 @@ function TimelineMessage({
         text={item.text}
         workspacePath={workspacePath}
       />
-      <div className="timeline-item__actions timeline-item__actions--persistent">
-        <CopyMessageButton text={item.text} testId="copy-assistant-message" />
-        {forkable ? (
-          <button
-            type="button"
-            className="timeline-item__action"
-            title={
-              onForkFromMessage
-                ? "Fork conversation from this point"
-                : "Fork is available when the run finishes"
-            }
-            aria-label="Fork conversation from this point"
-            data-testid="fork-from-message"
-            disabled={!onForkFromMessage}
-            onClick={() => onForkFromMessage?.(sourceMessageIndex, item.text)}
-          >
-            <ForkIcon />
-            <span className="timeline-item__action-label">Fork</span>
-          </button>
-        ) : null}
-      </div>
+      {showActions ? (
+        <div className="timeline-item__actions timeline-item__actions--persistent">
+          <CopyMessageButton text={item.text} testId="copy-assistant-message" />
+          {forkable ? (
+            <button
+              type="button"
+              className="timeline-item__action"
+              title={
+                onForkFromMessage
+                  ? "Fork conversation from this point"
+                  : "Fork is available when the run finishes"
+              }
+              aria-label="Fork conversation from this point"
+              data-testid="fork-from-message"
+              disabled={!onForkFromMessage}
+              onClick={() => onForkFromMessage?.(sourceMessageIndex, item.text)}
+            >
+              <ForkIcon />
+              <span className="timeline-item__action-label">Fork</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {markers}
     </article>
   );
@@ -385,10 +393,9 @@ function TimelineWorkGroupItem({
   readonly onToggleToolCall?: (callId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
 }) {
-  const runningLabel = useRunningLabel(item.running ? item.startedAt : undefined);
   const header = useMemo(
-    () => workGroupHeader(item.items, item.running ? { runningLabel } : {}),
-    [item.items, item.running, runningLabel],
+    () => workGroupHeader(item.items, item.running ? { runningLabel: "Working" } : {}),
+    [item.items, item.running],
   );
   return (
     <div className="timeline-work-group" data-testid="timeline-work-group">
