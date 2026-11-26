@@ -1,21 +1,48 @@
 import { app, net, Notification, shell } from "electron";
+import { CUSTOM_BUILD, officialReleasesPage, upstreamCompareUrl } from "./custom-build";
 
-// /releases/latest skips drafts and prereleases, so stable installs are only
-// told about stable releases.
-const RELEASES_URL = "https://api.github.com/repos/minghinmatthewlam/pi-gui/releases/latest";
-const RELEASES_PAGE = "https://github.com/minghinmatthewlam/pi-gui/releases";
+// Official /releases/latest still matters, but a custom build must not treat
+// it as an installer to download over our patches.
+const RELEASES_URL = `https://api.github.com/repos/${CUSTOM_BUILD.upstreamOwner}/${CUSTOM_BUILD.upstreamRepo}/releases/latest`;
+const RELEASES_PAGE = officialReleasesPage();
+const COMPARE_URL = `https://api.github.com/repos/${CUSTOM_BUILD.upstreamOwner}/${CUSTOM_BUILD.upstreamRepo}/compare/${CUSTOM_BUILD.baseCommit}...${CUSTOM_BUILD.upstreamBranch}`;
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
 const INITIAL_DELAY_MS = 15_000; // 15 seconds after launch
 const FETCH_TIMEOUT_MS = 10_000; // give up on a hung request
 
+export type OfficialReleaseInfo = {
+  latestOfficialVersion: string;
+  officialReleaseUrl: string;
+  officialNewer: boolean;
+};
+
+export type UpstreamInfo = {
+  upstreamHeadSha: string;
+  aheadBy: number;
+  compareUrl: string;
+};
+
 export type UpdateCheckResult =
-  | { status: "up-to-date"; currentVersion: string; latestVersion: string }
+  | {
+      status: "up-to-date";
+      currentVersion: string;
+      latestOfficialVersion?: string;
+      officialReleaseUrl?: string;
+      officialNewer?: boolean;
+      upstreamHeadSha?: string;
+      aheadBy?: number;
+      compareUrl?: string;
+    }
   | {
       status: "update-available";
       currentVersion: string;
-      latestVersion: string;
-      releaseUrl: string;
+      latestOfficialVersion?: string;
+      officialReleaseUrl?: string;
+      officialNewer?: boolean;
+      upstreamHeadSha: string;
+      aheadBy: number;
+      compareUrl: string;
     }
   | { status: "error"; message: string };
 
@@ -24,114 +51,225 @@ export type GitHubRelease = {
   html_url?: string;
 };
 
+type GitHubCompare = {
+  ahead_by?: number;
+  status?: string;
+  html_url?: string;
+  permalink_url?: string;
+  commits?: readonly { sha?: string }[];
+  base_commit?: { sha?: string };
+};
+
 export function openReleasesPage(releaseUrl = RELEASES_PAGE): Promise<void> {
   return shell.openExternal(releaseUrl);
 }
 
+export function openExternalUrl(url: string): Promise<void> {
+  return shell.openExternal(url);
+}
+
 export function showUpdateNotification(
-  currentVersion: string,
-  latestVersion: string,
-  releaseUrl: string,
+  result: Exclude<UpdateCheckResult, { status: "error" }>,
 ): void {
   if (!Notification.isSupported()) {
     return;
   }
-  const notification = new Notification({
-    title: "pi-gui Release Available",
-    body: `Version ${latestVersion} is available (you have ${currentVersion}). Click to view the release.`,
-  });
+  const isUpstream = result.status === "update-available";
+  const title = isUpstream ? "pi-gui upstream has new commits" : "pi-gui is up to date";
+  const body = isUpstream
+    ? buildUpstreamNotice(result)
+    : `This ${CUSTOM_BUILD.displayName} is current (${result.currentVersion}, ${CUSTOM_BUILD.shortBaseCommit}).`;
+  const notification = new Notification({ title, body });
+  const target =
+    result.status === "update-available"
+      ? result.compareUrl
+      : (result.compareUrl ?? result.officialReleaseUrl ?? RELEASES_PAGE);
   notification.on("click", () => {
-    void openReleasesPage(releaseUrl).catch((error: unknown) => {
-      console.error("[update-checker] openReleasesPage failed", error);
+    void openExternalUrl(target).catch((error: unknown) => {
+      console.error("[update-checker] openExternalUrl failed", error);
     });
   });
-  notification.show();
+  if (isUpstream) {
+    notification.show();
+  }
+}
+
+export function buildUpstreamNotice(result: {
+  currentVersion: string;
+  aheadBy?: number;
+  officialNewer?: boolean;
+  latestOfficialVersion?: string;
+}): string {
+  const ahead = result.aheadBy ?? 0;
+  const commits = ahead === 1 ? "1 new upstream commit" : `${ahead} new upstream commits`;
+  const official = result.officialNewer
+    ? ` Official ${result.latestOfficialVersion} is also out — do not install that package over this custom build.`
+    : "";
+  return `This ${CUSTOM_BUILD.displayName} (${result.currentVersion}, based on ${CUSTOM_BUILD.shortBaseCommit}) has ${commits} on ${CUSTOM_BUILD.upstreamBranch}.${official}`;
 }
 
 /**
  * Pure update check — performs the network request and version comparison but
  * never shows UI. Callers decide how to surface the result (auto path shows a
  * deduped notification, the manual menu path shows a dialog).
+ *
+ * Custom builds track upstream main and mention official releases, but never
+ * treat an official asset as something to install over this tree.
  */
 export async function checkForUpdate(): Promise<UpdateCheckResult> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  let res: Response;
-  try {
-    res = await net.fetch(RELEASES_URL, {
-      headers: { Accept: "application/vnd.github.v3+json" },
-      signal: controller.signal,
-    });
-  } catch (error) {
-    const message =
-      error instanceof Error && error.name === "AbortError"
-        ? "The update check timed out."
-        : error instanceof Error
-          ? error.message
-          : "The update check could not reach GitHub.";
-    return { status: "error", message };
-  } finally {
-    clearTimeout(timeout);
-  }
+  const currentVersion = app.getVersion();
+  const [officialResult, upstreamResult] = await Promise.allSettled([
+    fetchOfficialRelease(),
+    fetchUpstreamCompare(),
+  ]);
+  const official = officialResult.status === "fulfilled" ? officialResult.value : undefined;
+  const upstream = upstreamResult.status === "fulfilled" ? upstreamResult.value : undefined;
+  const officialError =
+    officialResult.status === "rejected"
+      ? officialResult.reason instanceof Error
+        ? officialResult.reason.message
+        : String(officialResult.reason)
+      : undefined;
+  const upstreamError =
+    upstreamResult.status === "rejected"
+      ? upstreamResult.reason instanceof Error
+        ? upstreamResult.reason.message
+        : String(upstreamResult.reason)
+      : undefined;
+  return interpretCustomUpdate({
+    currentVersion,
+    official,
+    officialError,
+    upstream,
+    upstreamError,
+  });
+}
 
-  if (res.status === 404) {
-    return { status: "error", message: "No stable pi-gui release has been published yet." };
-  }
-  if (!res.ok) {
+export function interpretCustomUpdate(input: {
+  currentVersion: string;
+  official?: OfficialReleaseInfo;
+  officialError?: string;
+  upstream?: UpstreamInfo;
+  upstreamError?: string;
+}): UpdateCheckResult {
+  const { currentVersion, official, upstream, officialError, upstreamError } = input;
+  if (!official && !upstream) {
     return {
       status: "error",
-      message: `GitHub Releases returned ${res.status}.`,
+      message: officialError ?? upstreamError ?? "The update check could not reach GitHub.",
     };
   }
 
-  let release: GitHubRelease;
-  try {
-    release = (await res.json()) as GitHubRelease;
-  } catch {
-    return { status: "error", message: "GitHub Releases returned an unreadable response." };
-  }
-
-  if (!release?.tag_name) {
-    return {
-      status: "error",
-      message: "GitHub Releases did not return any published versions.",
-    };
-  }
-
-  const latest = release.tag_name.replace(/^v/, "");
-  const current = app.getVersion();
-
-  // Only an actually newer published version counts as an update — a proper
-  // semver compare avoids misfiring on prereleases or newer-local dev builds.
-  if (compareSemver(latest, current) > 0) {
+  if (upstream && upstream.aheadBy > 0) {
     return {
       status: "update-available",
-      currentVersion: current,
-      latestVersion: latest,
-      releaseUrl: releaseUrlFor(release),
+      currentVersion,
+      latestOfficialVersion: official?.latestOfficialVersion,
+      officialReleaseUrl: official?.officialReleaseUrl,
+      officialNewer: official?.officialNewer ?? false,
+      upstreamHeadSha: upstream.upstreamHeadSha,
+      aheadBy: upstream.aheadBy,
+      compareUrl: upstream.compareUrl,
     };
   }
 
   return {
     status: "up-to-date",
-    currentVersion: current,
-    latestVersion: latest,
+    currentVersion,
+    latestOfficialVersion: official?.latestOfficialVersion,
+    officialReleaseUrl: official?.officialReleaseUrl,
+    officialNewer: official?.officialNewer ?? false,
+    upstreamHeadSha: upstream?.upstreamHeadSha,
+    aheadBy: upstream?.aheadBy ?? 0,
+    compareUrl: upstream?.compareUrl,
   };
 }
 
+async function fetchOfficialRelease(): Promise<OfficialReleaseInfo | undefined> {
+  const release = await githubJson<GitHubRelease>(RELEASES_URL);
+  if (!release?.tag_name) {
+    return undefined;
+  }
+  const latestOfficialVersion = release.tag_name.replace(/^v/, "");
+  return {
+    latestOfficialVersion,
+    officialReleaseUrl: releaseUrlFor(release),
+    officialNewer: compareSemver(latestOfficialVersion, app.getVersion()) > 0,
+  };
+}
+
+async function fetchUpstreamCompare(): Promise<UpstreamInfo | undefined> {
+  const compare = await githubJson<GitHubCompare>(COMPARE_URL);
+  if (!compare) {
+    return undefined;
+  }
+  const lastCommit = compare.commits?.length
+    ? compare.commits[compare.commits.length - 1]
+    : undefined;
+  const upstreamHeadSha = lastCommit?.sha ?? compare.base_commit?.sha;
+  if (!upstreamHeadSha) {
+    return undefined;
+  }
+  const aheadBy =
+    typeof compare.ahead_by === "number"
+      ? compare.ahead_by
+      : compare.status === "identical" || compare.status === "behind"
+        ? 0
+        : (compare.commits?.length ?? 0);
+  return {
+    upstreamHeadSha,
+    aheadBy,
+    compareUrl: upstreamCompareUrl(upstreamHeadSha),
+  };
+}
+
+async function githubJson<T>(url: string): Promise<T | undefined> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await net.fetch(url, {
+      headers: { Accept: "application/vnd.github.v3+json" },
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("The update check timed out.");
+    }
+    throw error instanceof Error ? error : new Error("The update check could not reach GitHub.");
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  if (res.status === 404) {
+    return undefined;
+  }
+  if (!res.ok) {
+    throw new Error(`GitHub returned ${res.status}.`);
+  }
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new Error("GitHub returned an unreadable response.");
+  }
+}
+
 export function initUpdateChecker(): () => void {
-  // Dedupe notifications per version so a still-unactioned update doesn't
+  // Dedupe notifications per upstream head so a still-unactioned update doesn't
   // re-notify on every 4-hour poll.
-  let lastNotifiedVersion: string | undefined;
+  let lastNotifiedKey: string | undefined;
   const runAutoCheck = async () => {
     const result = await checkForUpdate();
     if (result.status === "error") {
       console.warn("Update check failed:", result.message);
       return;
     }
-    if (result.status === "update-available" && result.latestVersion !== lastNotifiedVersion) {
-      lastNotifiedVersion = result.latestVersion;
-      showUpdateNotification(result.currentVersion, result.latestVersion, result.releaseUrl);
+    if (result.status === "update-available") {
+      const key = `${result.upstreamHeadSha}:${result.aheadBy}`;
+      if (key !== lastNotifiedKey) {
+        lastNotifiedKey = key;
+        showUpdateNotification(result);
+      }
     }
   };
 

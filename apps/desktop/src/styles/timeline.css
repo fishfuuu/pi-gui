@@ -177,7 +177,8 @@
 .timeline-item--assistant:hover .timeline-item__actions,
 .timeline-item--user:hover .timeline-item__actions,
 .timeline-item__actions:hover,
-.timeline-item__actions:focus-within {
+.timeline-item__actions:focus-within,
+.timeline-item__actions--persistent {
   opacity: 1;
   transform: none;
 }

@@ -93,6 +93,7 @@ test("omits empty date buckets and mixed-folder threads share one recency list",
     "Today thread",
   ]);
   expect(model.recencySections[1]?.threads[0]?.contextLabel).toBe("Beta");
+  expect(model.recencySections[1]?.threads[0]?.contextPath).toBe("/tmp/Beta");
   expect(model.recencyOrder.map((thread) => thread.session.title)).toEqual([
     "Today thread",
     "Week thread",
@@ -221,6 +222,7 @@ test("labels worktree sessions with folder context", () => {
 
   const worktreeEntry = model.recencyOrder.find((thread) => thread.session.id === "wt-thread");
   expect(worktreeEntry?.contextLabel).toBe("Repo / feature");
+  expect(worktreeEntry?.contextPath).toBe("/tmp/feature");
   expect(worktreeEntry?.environment.kind).toBe("worktree");
   expect(worktreeEntry?.folderId).toBe("root");
   expect(

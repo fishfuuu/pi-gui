@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptMessage,
@@ -222,6 +222,9 @@ function TimelineMessage({
           {item.role === "branchSummary" ? "Branch summary" : "Compaction summary"}
         </div>
         <MessageMarkdown text={item.text} />
+        <div className="timeline-item__actions timeline-item__actions--persistent">
+          <CopyMessageButton text={item.text} testId="copy-summary-message" />
+        </div>
       </article>
     );
   }
@@ -237,8 +240,9 @@ function TimelineMessage({
         text={item.text}
         workspacePath={workspacePath}
       />
-      {forkable ? (
-        <div className="timeline-item__actions">
+      <div className="timeline-item__actions timeline-item__actions--persistent">
+        <CopyMessageButton text={item.text} testId="copy-assistant-message" />
+        {forkable ? (
           <button
             type="button"
             className="timeline-item__action"
@@ -255,10 +259,37 @@ function TimelineMessage({
             <ForkIcon />
             <span className="timeline-item__action-label">Fork</span>
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {markers}
     </article>
+  );
+}
+
+function CopyMessageButton({ text, testId }: { readonly text: string; readonly testId: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="timeline-item__action"
+      title="Copy this reply"
+      aria-label="Copy this reply"
+      data-testid={testId}
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(
+          () => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          },
+          (error: unknown) => {
+            console.error("[renderer] navigator.clipboard.writeText failed", error);
+          },
+        );
+      }}
+    >
+      <CopyIcon />
+      <span className="timeline-item__action-label">{copied ? "Copied" : "Copy"}</span>
+    </button>
   );
 }
 

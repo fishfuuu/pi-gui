@@ -856,7 +856,10 @@ function WorkspaceFolderContent(
               </span>
             ) : null}
           </span>
-          <span className="workspace-row__name">{workspace.name}</span>
+          <span className="workspace-row__identity" title={workspace.path}>
+            <span className="workspace-row__name">{workspace.name}</span>
+            <span className="workspace-row__path">{workspace.path}</span>
+          </span>
         </button>
         <span className="workspace-row__actions">
           {onNewThread ? (
@@ -1702,7 +1705,16 @@ const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps>(
                 <span className="session-row__title">{thread.session.title}</span>
               </span>
               {showContext ? (
-                <span className="session-row__context">{thread.contextLabel}</span>
+                <span
+                  className="session-row__context"
+                  data-testid="session-row-project"
+                  title={thread.contextPath}
+                >
+                  <span className="session-row__context-name">{thread.contextLabel}</span>
+                  {thread.contextPath ? (
+                    <span className="session-row__context-path">{thread.contextPath}</span>
+                  ) : null}
+                </span>
               ) : null}
             </span>
           </button>

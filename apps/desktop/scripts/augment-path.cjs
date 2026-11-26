@@ -31,13 +31,19 @@ function augmentPosixPath(options = {}) {
   }
 
   const homeDir = env.HOME;
-  const localBin = homeDir ? `${homeDir}/.local/bin` : undefined;
-  const extraBinPaths = [
+  const candidateBinPaths = [
     "/opt/homebrew/bin",
+    "/opt/homebrew/sbin",
     "/usr/local/bin",
     homeDir ? `${homeDir}/.npm-global/bin` : undefined,
-    localBin && exists(localBin) ? localBin : undefined,
-  ].filter((entry) => Boolean(entry));
+    homeDir ? `${homeDir}/.local/bin` : undefined,
+    // This machine (and many Node installs via the official pkg or fnm-style
+    // prefixes) keeps node/pi on ~/.local/node/bin, which Finder launches miss.
+    homeDir ? `${homeDir}/.local/node/bin` : undefined,
+    homeDir ? `${homeDir}/.cargo/bin` : undefined,
+    homeDir ? `${homeDir}/.asdf/shims` : undefined,
+  ];
+  const extraBinPaths = candidateBinPaths.filter((entry) => Boolean(entry) && exists(entry));
 
   const existing = new Set(currentPath.split(delimiter));
   const missingPaths = extraBinPaths.filter((entry) => !existing.has(entry));

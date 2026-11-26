@@ -54,7 +54,13 @@ import { resolveExistingWorkspacePath } from "./platform/files/workspace-paths";
 import { MAIN_DEV_RELOAD_MARKER } from "./dev-reload-main-probe";
 import { NotificationManager } from "./platform/notification-manager";
 import { NotificationPermissionService } from "./platform/notification-permission";
-import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
+import { CUSTOM_BUILD, customBuildVersionLabel } from "./platform/custom-build";
+import {
+  buildUpstreamNotice,
+  checkForUpdate,
+  initUpdateChecker,
+  openExternalUrl,
+} from "./platform/update-checker";
 import { ThemeManager } from "./platform/theme-manager";
 import { EditorService } from "./platform/editors/editor-service";
 import { windowBackgroundFor } from "../contracts/theme";
@@ -782,28 +788,33 @@ async function runManualUpdateCheck(): Promise<void> {
     const result = await checkForUpdate();
 
     if (result.status === "update-available") {
-      // The manual menu path always confirms with a dialog — a notification may
-      // be silently suppressed if the OS permission is denied.
+      // Never offer the official installer: it would overwrite this custom build.
       const choice = await showDialog({
         type: "info",
         title: "pi-gui",
-        message: `Version ${result.latestVersion} is available.`,
-        detail: `You have ${result.currentVersion}.`,
-        buttons: ["Download", "Later"],
+        message: "Upstream pi-gui has new commits.",
+        detail: `${buildUpstreamNotice(result)} Open the compare view to read them. Updating still means rebuilding this custom copy — official packages would replace these changes.`,
+        buttons: ["View Commits", "Later"],
         defaultId: 0,
         cancelId: 1,
       });
       if (choice.response === 0) {
-        await openReleasesPage(result.releaseUrl);
+        await openExternalUrl(result.compareUrl);
       }
       return;
     }
 
     if (result.status === "up-to-date") {
+      const officialLine = result.latestOfficialVersion
+        ? ` Official latest release is ${result.latestOfficialVersion}${
+            result.officialNewer ? " — do not install that package over this custom build." : "."
+          }`
+        : "";
       await showDialog({
         type: "info",
         title: "pi-gui",
-        message: `You're up to date on version ${result.currentVersion}.`,
+        message: `You're up to date on ${customBuildVersionLabel(result.currentVersion)}.`,
+        detail: `This is a ${CUSTOM_BUILD.displayName} based on upstream ${CUSTOM_BUILD.shortBaseCommit}.${officialLine} Sessions are not touched by this check.`,
         buttons: ["OK"],
       });
       return;
@@ -931,6 +942,11 @@ if (augmentedPath.changed && !(appTestMode && process.env.PI_APP_TEST_EXACT_PATH
 }
 
 app.setName("pi");
+app.setAboutPanelOptions({
+  applicationName: "pi-gui",
+  version: customBuildVersionLabel(app.getVersion()),
+  copyright: `Custom ${CUSTOM_BUILD.name} build based on ${CUSTOM_BUILD.upstreamOwner}/${CUSTOM_BUILD.upstreamRepo}@${CUSTOM_BUILD.shortBaseCommit}. Official installers would overwrite these changes.`,
+});
 
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);

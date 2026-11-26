@@ -27,6 +27,8 @@ export interface ThreadListEntry {
   readonly session: SessionRecord;
   readonly environment: ThreadEnvironmentMeta;
   readonly contextLabel: string;
+  /** Absolute folder or worktree path, for a tooltip or secondary label. */
+  readonly contextPath: string;
   /** Set when this row is drawn nested under its parent thread's row. */
   readonly parentKey?: string;
   /** Child threads drawn nested under this row, most recent first. */
@@ -227,6 +229,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           detached: !folder.branchName,
         },
         contextLabel: folder.name,
+        contextPath: folder.path,
       }));
     }
 
@@ -256,6 +259,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           label: "Local",
         },
         contextLabel: folder.name,
+        contextPath: folder.path,
       })),
       ...linkedWorkspaces.flatMap(({ workspace, worktree }) =>
         workspace.sessions.map((session) => ({
@@ -269,6 +273,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
             detached: !worktree.branchName,
           },
           contextLabel: `${folder.name} / ${worktree.name}`,
+          contextPath: workspace.path,
         })),
       ),
     ];

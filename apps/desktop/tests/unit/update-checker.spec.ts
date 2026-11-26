@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { compareSemver, releaseUrlFor } from "../../electron/platform/update-checker";
+import {
+  compareSemver,
+  interpretCustomUpdate,
+  releaseUrlFor,
+} from "../../electron/platform/update-checker";
+import { CUSTOM_BUILD } from "../../electron/platform/custom-build";
 
 /**
  * Unit coverage for the version comparison that gates update notifications.
@@ -53,4 +58,76 @@ test("releaseUrlFor falls back to the exact tag instead of the generic latest ro
       html_url: "https://example.com/releases/tag/v0.1.0-beta.34",
     }),
   ).toBe("https://github.com/minghinmatthewlam/pi-gui/releases/tag/v0.1.0-beta.34");
+});
+
+test("interpretCustomUpdate reports upstream-ahead without treating official as an install", () => {
+  const result = interpretCustomUpdate({
+    currentVersion: "1.0.1",
+    official: {
+      latestOfficialVersion: "1.0.1",
+      officialReleaseUrl: "https://github.com/minghinmatthewlam/pi-gui/releases/tag/v1.0.1",
+      officialNewer: false,
+    },
+    upstream: {
+      upstreamHeadSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      aheadBy: 3,
+      compareUrl: "https://github.com/minghinmatthewlam/pi-gui/compare/base...head",
+    },
+  });
+  expect(result.status).toBe("update-available");
+  if (result.status !== "update-available") return;
+  expect(result.aheadBy).toBe(3);
+  expect(result.compareUrl).toContain("compare/");
+  expect(result.officialNewer).toBe(false);
+});
+
+test("interpretCustomUpdate stays up-to-date when main has not moved", () => {
+  const result = interpretCustomUpdate({
+    currentVersion: "1.0.1",
+    official: {
+      latestOfficialVersion: "1.0.1",
+      officialReleaseUrl: "https://github.com/minghinmatthewlam/pi-gui/releases/tag/v1.0.1",
+      officialNewer: false,
+    },
+    upstream: {
+      upstreamHeadSha: CUSTOM_BUILD.baseCommit,
+      aheadBy: 0,
+      compareUrl: "https://github.com/minghinmatthewlam/pi-gui/compare/base...head",
+    },
+  });
+  expect(result.status).toBe("up-to-date");
+  if (result.status !== "up-to-date") return;
+  expect(result.aheadBy).toBe(0);
+  expect(result.officialNewer).toBe(false);
+});
+
+test("interpretCustomUpdate mentions a newer official release but stays on the custom channel", () => {
+  const result = interpretCustomUpdate({
+    currentVersion: "1.0.1",
+    official: {
+      latestOfficialVersion: "1.1.0",
+      officialReleaseUrl: "https://github.com/minghinmatthewlam/pi-gui/releases/tag/v1.1.0",
+      officialNewer: true,
+    },
+    upstream: {
+      upstreamHeadSha: CUSTOM_BUILD.baseCommit,
+      aheadBy: 0,
+      compareUrl: "https://github.com/minghinmatthewlam/pi-gui/compare/base...head",
+    },
+  });
+  // Official being newer is informational only when our tracked main is unchanged.
+  expect(result.status).toBe("up-to-date");
+  if (result.status !== "up-to-date") return;
+  expect(result.officialNewer).toBe(true);
+  expect(result.latestOfficialVersion).toBe("1.1.0");
+});
+
+test("interpretCustomUpdate errors only when both sources fail", () => {
+  expect(
+    interpretCustomUpdate({
+      currentVersion: "1.0.1",
+      officialError: "GitHub returned 500.",
+      upstreamError: "The update check timed out.",
+    }).status,
+  ).toBe("error");
 });
