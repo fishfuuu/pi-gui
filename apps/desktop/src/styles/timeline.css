@@ -1286,3 +1286,9 @@
   overscroll-behavior: contain;
   padding-right: 4px;
 }
+
+/* A reply that does not own the turn's Copy/Fork row still reserves the row's height, so the
+ * transcript does not shift when a run settles and the buttons appear. */
+.timeline-item__actions--reserved {
+  visibility: hidden;
+}

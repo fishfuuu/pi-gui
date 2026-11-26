@@ -307,9 +307,10 @@ function TimelineMessage({
     );
   }
 
-  // Only the reply that closes a settled turn carries Copy/Fork, so a run in progress does not
-  // scatter action rows through the transcript.
-  const forkable = showActions && sourceMessageIndex !== undefined;
+  // Only the reply that closes a settled turn shows Copy/Fork, so a run in progress does not
+  // scatter action rows through the transcript. The row keeps its place while hidden, so the turn
+  // does not jump when the run ends and the buttons appear.
+  const forkable = sourceMessageIndex !== undefined;
   return (
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
       <MessageMarkdown
