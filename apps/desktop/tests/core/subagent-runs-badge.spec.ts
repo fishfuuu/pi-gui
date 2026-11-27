@@ -46,6 +46,20 @@ test("lists a delegate run that outlived its parent turn", async () => {
       }),
     );
 
+    // A shell run is background work too, and the count must include it.
+    await writeFile(
+      join(runDir, "ff00aa11bb22.json"),
+      JSON.stringify({
+        id: "ff00aa11bb22",
+        name: "backend suite",
+        status: "running",
+        isAgent: false,
+        startTime: Date.now() - 30_000,
+        command: "pytest -q",
+        outputPath: `.pi/tasks/run/ff00aa11bb22.output`,
+      }),
+    );
+
     // A finished delegate must not linger in a list that claims to show what is running.
     await writeFile(
       join(runDir, "aa11bb22cc33.json"),
@@ -67,13 +81,14 @@ test("lists a delegate run that outlived its parent turn", async () => {
     await window.reload();
     const badge = window.getByTestId("running-tasks-badge");
     await expect(badge).toBeVisible();
-    await expect(badge).toContainText("1");
+    await expect(badge).toContainText("2");
 
     await badge.click();
     const list = window.getByTestId("running-tasks-list");
     await expect(list).toContainText("Delegates");
     await expect(list).toContainText("plan review");
     await expect(list).toContainText("magpie/codex/gpt-6.2-sol");
+    await expect(list).toContainText("backend suite");
     await expect(list).not.toContainText("settled review");
 
     await badge.click();

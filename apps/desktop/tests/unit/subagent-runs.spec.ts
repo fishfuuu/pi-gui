@@ -106,6 +106,7 @@ test.describe("subagent run listing", () => {
     expect(listing.runs).toHaveLength(1);
     expect(listing.runs[0]).toEqual({
       taskId: TASK,
+      kind: "delegate",
       name: "plan review",
       status: "completed",
       model: "magpie/codex/gpt-6.2-sol",
@@ -116,7 +117,7 @@ test.describe("subagent run listing", () => {
     expect(listing.scanTruncated).toBe(false);
   });
 
-  test("keeps delegates only: another session's run, a shell task and a mismatched record are out", async () => {
+  test("separates shell runs from delegates and drops what it cannot classify", async () => {
     const pi = await fixture();
     await seed(pi, TASK, delegateMeta(TASK));
     // A real delegate of another session, with a self-consistent id and delegate.taskId.
@@ -131,7 +132,13 @@ test.describe("subagent run listing", () => {
 
     const listing = await listSubagentRuns({ piDir: pi, sessionId: SESSION, now: NOW });
 
-    expect(listing.runs.map((run) => run.taskId)).toEqual([TASK]);
+    // Newest first: the shell run started after the delegate.
+    expect(listing.runs.map((run) => [run.taskId, run.kind])).toEqual([
+      ["bb22cc", "shell"],
+      [TASK, "delegate"],
+    ]);
+    // A record that is neither a delegate nor a shell task carries no usable meaning.
+    expect(listing.runs.some((run) => run.taskId === "cc33dd")).toBe(false);
   });
 
   test("orders newest first, caps the list and reports the cut", async () => {

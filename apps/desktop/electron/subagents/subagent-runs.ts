@@ -201,7 +201,24 @@ function projectRun(taskId: string, raw: string, now: number): SubagentRunSummar
   if (typeof meta.id !== "string" || meta.id !== taskId) return null;
 
   const delegate = meta.delegate;
-  if (!delegate || typeof delegate !== "object") return null;
+  if (delegate === undefined) {
+    // A shell task: the plugin records its command and output path, and nothing else.
+    const isShell = typeof meta.command === "string" || typeof meta.outputPath === "string";
+    if (!isShell) return null;
+    const status = typeof meta.status === "string" && KNOWN_STATUS.has(meta.status)
+      ? meta.status
+      : "unknown";
+    const startedAt = isoTime(meta.startTime);
+    return {
+      taskId,
+      kind: "shell",
+      name: displayName(meta.name, taskId),
+      status: status === "running" && isUnverifiable(startedAt, now) ? "unknown" : status,
+      ...(startedAt ? { startedAt } : {}),
+      ...(isoTime(meta.endTime) ? { endedAt: isoTime(meta.endTime)! } : {}),
+    };
+  }
+  if (typeof delegate !== "object" || delegate === null) return null;
   const facts = delegate as Record<string, unknown>;
   if (typeof facts.taskId !== "string" || facts.taskId !== taskId) return null;
 
@@ -216,6 +233,7 @@ function projectRun(taskId: string, raw: string, now: number): SubagentRunSummar
 
   return {
     taskId,
+    kind: "delegate",
     name: displayName(meta.name, taskId),
     status: status === "running" && isUnverifiable(startedAt, now) ? "unknown" : status,
     ...(model ? { model } : {}),

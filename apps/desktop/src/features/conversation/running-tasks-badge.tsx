@@ -1,22 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { SubagentRunSummary } from "../../../contracts/ipc";
-import type { BackgroundTaskState } from "./background-tasks";
 
 /**
- * What this thread has launched in the background: the shell tasks the transcript announced, and the
- * delegate runs read from the task directory. Both are collapsed elsewhere, so without this badge a
- * reader cannot tell that work is still going. It stays reachable at zero because a delegate can
- * outlive its parent's turn: one list request runs when the thread mounts, and the popover refreshes
- * only while it is open.
+ * What this thread still has running. The list comes from the task metadata on disk, not from the
+ * transcript: a finished run no longer draws a line there, so receipt parsing kept every old task
+ * marked running and the count only ever grew. One request runs when the thread mounts, which also
+ * finds a delegate that outlived its parent's turn, and the popover refreshes only while it is open.
  */
-export function RunningTasksBadge({
-  tasks,
-  target,
-}: {
-  readonly tasks: readonly BackgroundTaskState[];
-  readonly target?: SessionRef;
-}) {
+export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [runs, setRuns] = useState<readonly SubagentRunSummary[]>([]);
@@ -26,9 +18,10 @@ export function RunningTasksBadge({
   const inFlight = useRef(false);
   // Only live work belongs here: a finished task already left its trace in the transcript, and a
   // list that keeps them turns the badge into a history nobody asked for.
-  const running = tasks.filter((task) => task.phase === "running");
-  const runningSubagents = runs.filter((run) => run.status === "running");
-  const runningCount = running.length + runningSubagents.length;
+  const running = runs.filter((run) => run.status === "running");
+  const runningDelegates = running.filter((run) => run.kind === "delegate");
+  const runningShell = running.filter((run) => run.kind === "shell");
+  const runningCount = running.length;
   const workspaceId = target?.workspaceId;
   const sessionId = target?.sessionId;
 
@@ -91,22 +84,18 @@ export function RunningTasksBadge({
       </button>
       {open ? (
         <ul className="running-tasks__list" data-testid="running-tasks-list">
-          {running.map((task) => (
-            <li key={task.id} className={`running-tasks__item running-tasks__item--${task.phase}`}>
-              <span className="running-tasks__name">{task.name}</span>
+          {runningShell.map((run) => (
+            <li key={run.taskId} className="running-tasks__item running-tasks__item--running">
+              <span className="running-tasks__name">{run.name}</span>
               <span className="running-tasks__meta">
-                {elapsed(task.startedAt, now)}
-                {` · ${task.toolName}`}
+                {run.startedAt ? elapsed(run.startedAt, now) : "running"}
               </span>
-              {task.outputPath ? (
-                <span className="running-tasks__path">{task.outputPath}</span>
-              ) : null}
             </li>
           ))}
-          {runningSubagents.length > 0 ? (
+          {runningDelegates.length > 0 ? (
             <li className="running-tasks__section">Delegates</li>
           ) : null}
-          {runningSubagents.map((run) => (
+          {runningDelegates.map((run) => (
             <li
               key={run.taskId}
               className="running-tasks__item running-tasks__item--running"

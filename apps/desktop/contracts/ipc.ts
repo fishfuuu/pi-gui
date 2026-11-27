@@ -721,9 +721,10 @@ export function isCloseFocusedSurfaceShortcut(input: {
  */
 export const drawWindowControlsArgument = "--pi-draw-window-controls";
 
-/** One delegate run a thread launched, projected from its task metadata. No filesystem paths. */
+/** One background run a thread launched, projected from its task metadata. No filesystem paths. */
 export interface SubagentRunSummary {
   readonly taskId: string;
+  readonly kind: "delegate" | "shell";
   readonly name: string;
   readonly status: string;
   readonly model?: string;
