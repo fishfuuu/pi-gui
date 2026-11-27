@@ -120,6 +120,7 @@ export const desktopIpc = {
   stateChanged: "pi-gui:state-changed",
   getTaskWorkbenchTemplate: "pi-gui:get-task-workbench-template",
   listSubagentRuns: "pi-gui:list-subagent-runs",
+  readSubagentTranscript: "pi-gui:read-subagent-transcript",
   saveTaskWorkbenchTemplate: "pi-gui:save-task-workbench-template",
   selectedTranscriptRequest: "pi-gui:selected-transcript-request",
   selectedTranscriptChanged: "pi-gui:selected-transcript-changed",
@@ -739,6 +740,16 @@ export interface SubagentRunList {
   readonly scanTruncated: boolean;
 }
 
+export interface SubagentTranscriptTarget extends SessionRef {
+  readonly taskId: string;
+}
+
+/** A delegate's own words, as plain text. Never rendered as markdown on this surface. */
+export interface SubagentTranscriptResult {
+  readonly text: string;
+  readonly truncated: boolean;
+}
+
 export interface PiDesktopApi {
   platform: NodeJS.Platform;
   /** True when the window has no native title bar and the app draws its own. */
@@ -748,6 +759,7 @@ export interface PiDesktopApi {
   getState(): Promise<DesktopAppState>;
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   listSubagentRuns(target: SessionRef): Promise<SubagentRunList>;
+  readSubagentTranscript(target: SubagentTranscriptTarget): Promise<SubagentTranscriptResult>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
   onStateChanged(listener: PiDesktopStateListener): () => void;
   getSelectedTranscript(): Promise<SelectedTranscriptRecord | null>;

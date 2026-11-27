@@ -1,6 +1,7 @@
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
+import type { SubagentTranscriptTarget } from "../../contracts/ipc";
 import type {
   ComposerAttachment,
   DesktopAppState,
@@ -28,6 +29,7 @@ import type { DesktopExtensionViewOwner } from "../extensions/extension-view-own
 import { registerExtensionViewRequests } from "./extension-view-requests";
 import { registerReviewRequests, type ReviewRequestsOwner } from "./review-requests";
 import { listSubagentRuns } from "../subagents/subagent-runs";
+import { readSubagentTranscript } from "../subagents/subagent-transcript";
 import { mainFrameHandler } from "./main-frame-ipc";
 import { assertComposerAttachmentPixels } from "./composer-attachment-pixels";
 import {
@@ -272,6 +274,32 @@ export function registerDesktopIpc({
     }
     return listSubagentRuns({ piDir: path.join(workspacePath, ".pi"), sessionId: target.sessionId });
   });
+  handleMainFrame(
+    desktopIpc.readSubagentTranscript,
+    (raw): SubagentTranscriptTarget => {
+      const target = expectSessionTarget(raw);
+      const taskId = (raw as { taskId?: unknown })?.taskId;
+      if (typeof taskId !== "string") throw new Error("taskId must be a string");
+      return { ...target, taskId };
+    },
+    (target, request) => {
+      const selected = windows.targetForSender(request.event.sender);
+      if (
+        !selected ||
+        selected.workspaceId !== target.workspaceId ||
+        selected.sessionId !== target.sessionId
+      ) {
+        throw new Error("A transcript was requested for a session this window is not showing.");
+      }
+      const workspacePath = owners.workspace.getWorkspacePath(target.workspaceId);
+      if (!workspacePath) throw new Error(`Unknown workspace: ${target.workspaceId}`);
+      return readSubagentTranscript({
+        piDir: path.join(workspacePath, ".pi"),
+        sessionId: target.sessionId,
+        taskId: target.taskId,
+      });
+    },
+  );
   handleMainFrame(desktopIpc.getTaskWorkbenchTemplate, expectSessionTarget, (target, request) => {
     trackWorkbenchSender(request.contents);
     return workbench.get(target);

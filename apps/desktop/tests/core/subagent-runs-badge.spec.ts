@@ -46,6 +46,20 @@ test("lists a delegate run that outlived its parent turn", async () => {
       }),
     );
 
+    // The delegate's own transcript, so the row can be opened and read.
+    const childDir = join(workspacePath, ".pi", "delegate", `${selected.sessionId}-47386`, TASK, "child-session");
+    await mkdir(childDir, { recursive: true });
+    await writeFile(
+      join(childDir, "2026-11-27T07-22-47-866Z_delegate-97c059e6766e52ad63047e2c5a0b3495.jsonl"),
+      JSON.stringify({
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "评审结论：先修 Decimal 取整。" }],
+        },
+      }) + "\n",
+    );
+
     // A shell run is background work too, and the count must include it.
     await writeFile(
       join(runDir, "ff00aa11bb22.json"),
@@ -90,6 +104,13 @@ test("lists a delegate run that outlived its parent turn", async () => {
     await expect(list).toContainText("magpie/codex/gpt-6.2-sol");
     await expect(list).toContainText("backend suite");
     await expect(list).not.toContainText("settled review");
+
+    // Opening a delegate shows what it actually wrote, as plain text.
+    await window.getByRole("button", { name: /plan review/ }).first().click();
+    const detail = window.getByTestId("subagent-transcript");
+    await expect(detail).toContainText("评审结论：先修 Decimal 取整。");
+    await window.getByRole("button", { name: "关闭转录" }).click();
+    await expect(detail).toBeHidden();
 
     await badge.click();
     await expect(list).toBeHidden();

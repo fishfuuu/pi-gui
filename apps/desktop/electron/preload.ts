@@ -19,6 +19,8 @@ import {
   type McpServerScope,
   type McpServersSnapshot,
   type SubagentRunList,
+  type SubagentTranscriptResult,
+  type SubagentTranscriptTarget,
   type NewMcpServerInput,
   type ChangedFilesResult,
   type DesktopNotificationPermissionStatus,
@@ -127,6 +129,8 @@ contextBridge.exposeInMainWorld("piApp", {
   getState: () => ipcRenderer.invoke(desktopIpc.stateRequest) as Promise<DesktopAppState>,
   listSubagentRuns: (target: SessionRef) =>
     ipcRenderer.invoke(desktopIpc.listSubagentRuns, target) as Promise<SubagentRunList>,
+  readSubagentTranscript: (target: SubagentTranscriptTarget) =>
+    ipcRenderer.invoke(desktopIpc.readSubagentTranscript, target) as Promise<SubagentTranscriptResult>,
   getTaskWorkbenchTemplate: (target: SessionRef) =>
     ipcRenderer.invoke(
       desktopIpc.getTaskWorkbenchTemplate,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { SubagentRunSummary } from "../../../contracts/ipc";
+import type { SubagentRunSummary, SubagentTranscriptResult } from "../../../contracts/ipc";
 
 /**
  * What this thread still has running. The list comes from the task metadata on disk, not from the
@@ -12,6 +12,9 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [runs, setRuns] = useState<readonly SubagentRunSummary[]>([]);
+  const [transcript, setTranscript] = useState<
+    { readonly taskId: string; readonly name: string; readonly body: SubagentTranscriptResult } | null
+  >(null);
   // Replies are tied to the popover's open cycle: one that lands after the user closed it, or after
   // the thread changed, would overwrite a newer list, so it is dropped instead.
   const cycle = useRef(0);
@@ -49,6 +52,20 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
     };
   }, [load]);
 
+  const openTranscript = useCallback(
+    async (run: SubagentRunSummary) => {
+      const api = window.piApp;
+      if (!workspaceId || !sessionId || !api?.readSubagentTranscript) return;
+      const mine = cycle.current;
+      const body = await api
+        .readSubagentTranscript({ workspaceId, sessionId, taskId: run.taskId })
+        .catch(() => null);
+      if (!body || mine !== cycle.current) return;
+      setTranscript({ taskId: run.taskId, name: run.name, body });
+    },
+    [workspaceId, sessionId],
+  );
+
   useEffect(() => {
     if (!open) return undefined;
     void load();
@@ -85,7 +102,27 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
         {runningCount > 0 ? <span className="running-tasks__dot" aria-hidden="true" /> : null}
         <span className="running-tasks__count">{runningCount}</span>
       </button>
-      {open ? (
+      {open && transcript ? (
+        <section className="running-tasks__detail" data-testid="subagent-transcript">
+          <header>
+            <span className="running-tasks__detail-title">{transcript.name}</span>
+            <button
+              type="button"
+              className="running-tasks__detail-close"
+              aria-label="关闭转录"
+              onClick={() => setTranscript(null)}
+            >
+              ×
+            </button>
+          </header>
+          <pre className="running-tasks__detail-body">
+            {transcript.body.text || "这个子代理还没有可以展示的文字。"}
+          </pre>
+          {transcript.body.truncated ? (
+            <p className="running-tasks__detail-note">只显示结尾的一段。</p>
+          ) : null}
+        </section>
+      ) : open ? (
         <ul className="running-tasks__list" data-testid="running-tasks-list">
           {runningCount === 0 ? (
             <li className="running-tasks__item running-tasks__item--idle">
@@ -104,17 +141,20 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
             <li className="running-tasks__section">Delegates</li>
           ) : null}
           {runningDelegates.map((run) => (
-            <li
-              key={run.taskId}
-              className="running-tasks__item running-tasks__item--running"
-            >
-              <span className="running-tasks__name">{run.name}</span>
-              <span className="running-tasks__meta">
-                {run.startedAt ? elapsed(run.startedAt, now) : "running"}
-              </span>
-              <span className="running-tasks__path">
-                {[run.model, run.childSessionId].filter(Boolean).join(" · ")}
-              </span>
+            <li key={run.taskId} className="running-tasks__item running-tasks__item--running">
+              <button
+                type="button"
+                className="running-tasks__open"
+                onClick={() => void openTranscript(run)}
+              >
+                <span className="running-tasks__name">{run.name}</span>
+                <span className="running-tasks__meta">
+                  {run.startedAt ? elapsed(run.startedAt, now) : "running"}
+                </span>
+                <span className="running-tasks__path">
+                  {[run.model, run.childSessionId].filter(Boolean).join(" · ")}
+                </span>
+              </button>
             </li>
           ))}
         </ul>
