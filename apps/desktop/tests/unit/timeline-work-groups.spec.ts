@@ -148,3 +148,33 @@ test.describe("turn copies", () => {
     expect(copies.get("a2")).toBe("a2");
   });
 });
+
+const notification = (id: string, status: string): TimelineTranscriptItem => ({
+  kind: "custom",
+  id,
+  customType: "background-task-notification",
+  text: `<background-task-notification>\n  <task-id>${id}</task-id>\n  <task-name>${id}</task-name>\n  <status>${status}</status>\n</background-task-notification>`,
+  createdAt: "2026-11-26T00:00:04Z",
+});
+
+test.describe("background task notices", () => {
+  test("a finished run never reaches the transcript", () => {
+    const items = buildDisplayTimelineItems([
+      user("u1", "2026-11-26T00:00:00Z"),
+      notification("n1", "completed"),
+      reply("a1", "2026-11-26T00:00:05Z"),
+    ]);
+
+    expect(items.some((item) => item.kind === "custom")).toBe(false);
+  });
+
+  test("a failed run keeps its one row", () => {
+    const items = buildDisplayTimelineItems([
+      user("u1", "2026-11-26T00:00:00Z"),
+      notification("n1", "failed"),
+      reply("a1", "2026-11-26T00:00:05Z"),
+    ]);
+
+    expect(items.filter((item) => item.kind === "custom").map((item) => item.id)).toEqual(["n1"]);
+  });
+});

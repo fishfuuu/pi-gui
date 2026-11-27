@@ -1,4 +1,8 @@
 import type { TurnChangeSummary } from "../../../contracts/review";
+import {
+  isBackgroundTaskNotification,
+  summarizeBackgroundTaskNotification,
+} from "./background-task-notification";
 import type {
   DisplayTimelineItem,
   TimelineActivity,
@@ -110,7 +114,7 @@ export function buildDisplayTimelineItems(
       result.push(marker);
     }
     const item = transcript[index];
-    if (item) {
+    if (item && keepsReportedRow(item)) {
       result.push(item);
     }
     for (const turn of cardsAfter.get(index) ?? []) {
@@ -149,6 +153,16 @@ export function turnCopies(
     turnStart = index + 1;
   }
   return copies;
+}
+
+/**
+ * A finished background run no longer enters the transcript: the running-task badge covers "still
+ * going" and the tool row already records the call, so the notice only re-announced it. A failure
+ * still gets its one row, because that is the part a reader must not miss.
+ */
+function keepsReportedRow(item: DisplayTimelineItem): boolean {
+  if (item.kind !== "custom" || !isBackgroundTaskNotification(item.customType)) return true;
+  return summarizeBackgroundTaskNotification(item.text).tone === "failed";
 }
 
 function isWorkRow(item: DisplayTimelineItem): item is TimelineToolCall | TimelineActivity {

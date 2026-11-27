@@ -18,6 +18,7 @@ import { useDesktopCommands } from "./use-desktop-commands";
 import { useRunningLabel } from "../features/conversation/hooks/use-running-label";
 import { useTimelineViewport } from "../features/conversation/hooks/use-timeline-viewport";
 import { buildDisplayTimelineItems } from "../features/conversation/timeline-turns";
+import { runningBackgroundCalls } from "../features/conversation/running-tool-calls";
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel } from "../features/conversation/composer-panel";
@@ -296,6 +297,7 @@ export default function App() {
       }),
     [pins.timeline, selectedSessionRunning, selectedSession?.runningSince, turnChanges.turns],
   );
+  const runningTasks = useMemo(() => runningBackgroundCalls(timelineRows), [timelineRows]);
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
     rows: timelineRows,
@@ -1218,6 +1220,7 @@ export default function App() {
                     : undefined
                 }
                 extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
+                runningTasks={runningTasks}
                 provider={resolvedSessionProvider}
                 modelId={resolvedSessionModelId}
                 thinkingLevel={resolvedSessionThinkingLevel}

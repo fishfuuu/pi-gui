@@ -1292,3 +1292,83 @@
 .timeline-item__actions--reserved {
   visibility: hidden;
 }
+
+/* Background runs the thread is waiting on: one quiet pill beside the context meter. */
+.running-tasks {
+  position: relative;
+  display: inline-flex;
+}
+
+.running-tasks__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.running-tasks__badge:hover {
+  color: var(--ink);
+}
+
+.running-tasks__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, currentColor);
+  animation: running-tasks-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes running-tasks-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.running-tasks__list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  min-width: 260px;
+  max-width: 420px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 8px;
+  background: var(--surface, Canvas);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  list-style: none;
+}
+
+.running-tasks__item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.running-tasks__name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running-tasks__tool {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
