@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { lstat, open, readdir } from "node:fs/promises";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import type { SubagentRunList, SubagentRunSummary } from "../../contracts/ipc";
 
@@ -92,7 +92,13 @@ export async function listSubagentRuns(input: ListSubagentRunsInput): Promise<Su
 
   if (!isListableSessionId(sessionId)) return { runs: [], scanTruncated: false };
 
+  const rootReal = await realpath(piDir).catch(() => null);
+  if (!rootReal) return { runs: [], scanTruncated: false };
   const tasksDir = join(piDir, "tasks");
+  // The leaf file is checked when it is opened; the directories above it have to be proven too,
+  // otherwise a symlinked `tasks` or run directory would carry the read out of the pi dir.
+  const tasksReal = await containedDirectory(rootReal, tasksDir);
+  if (!tasksReal) return { runs: [], scanTruncated: false };
   const pattern = runDirectoryPattern(sessionId);
   let entries: string[];
   try {
@@ -108,9 +114,14 @@ export async function listSubagentRuns(input: ListSubagentRunsInput): Promise<Su
   const runs: SubagentRunSummary[] = [];
 
   for (const runDir of runDirs.slice(0, maxDirectories)) {
+    const runPath = join(tasksReal, runDir);
+    if (!(await containedDirectory(rootReal, runPath))) {
+      scanTruncated = true;
+      continue;
+    }
     let files: string[];
     try {
-      files = await io.readdir(join(tasksDir, runDir));
+      files = await io.readdir(runPath);
     } catch {
       continue;
     }
@@ -123,7 +134,7 @@ export async function listSubagentRuns(input: ListSubagentRunsInput): Promise<Su
         break;
       }
       filesSeen += 1;
-      const read = await readBounded(io, join(tasksDir, runDir, file), maxMetadataBytes);
+      const read = await readBounded(io, join(runPath, file), maxMetadataBytes);
       if (read === null) continue;
       bytesSeen += read.bytes;
       const run = projectRun(taskId, read.text, now);
@@ -149,6 +160,17 @@ function timeOf(run: SubagentRunSummary): number {
  * its identity is compared against the lstat taken first, and the byte count is capped on the handle
  * so a growing or replaced file cannot be read past the budget.
  */
+/** A directory that is really inside the pi directory: no symlink in the path, realpath included. */
+async function containedDirectory(rootReal: string, path: string): Promise<string | null> {
+  const direct = await lstat(path).catch(() => null);
+  if (!direct || !direct.isDirectory() || direct.isSymbolicLink()) return null;
+  const real = await realpath(path).catch(() => null);
+  if (!real) return null;
+  const relative = real.startsWith(`${rootReal}/`) ? real.slice(rootReal.length + 1) : "";
+  if (!relative || relative.startsWith("..")) return null;
+  return real;
+}
+
 async function readBounded(
   io: SubagentIo,
   path: string,

@@ -1,136 +1,168 @@
 import { expect, test } from "@playwright/test";
 import {
-  appendToRing,
+  applyTranscriptEvent,
   auditLine,
   authorize,
   matchRoute,
   pairingCodeValid,
-  projectState,
-  sliceTranscript,
-  type MobileEntry,
+  parseServeStatus,
+  projectSnapshot,
+  rememberSend,
+  type MobileRow,
+  type SendLedger,
 } from "../../electron/remote/mobile-protocol";
 
 const TOKEN = "a".repeat(64);
+const ISSUED = 1_800_000_000_000;
 
 test.describe("pairing and auth", () => {
-  test("a code expires and a wrong code never pairs", () => {
-    const issued = 1_800_000_000_000;
-    expect(pairingCodeValid("123456", "123456", issued + 60_000, issued)).toBe(true);
-    expect(pairingCodeValid("123456", "123456", issued + 11 * 60_000, issued)).toBe(false);
-    expect(pairingCodeValid("000000", "123456", issued + 60_000, issued)).toBe(false);
-    expect(pairingCodeValid(undefined, "123456", issued + 60_000, issued)).toBe(false);
+  test("an eight character code is single use and dies after five minutes", () => {
+    expect(pairingCodeValid("A1B2C3D4", "A1B2C3D4", ISSUED + 60_000, ISSUED)).toBe(true);
+    expect(pairingCodeValid("A1B2C3D4", "A1B2C3D4", ISSUED + 6 * 60_000, ISSUED)).toBe(false);
+    expect(pairingCodeValid("a1b2c3d4", "A1B2C3D4", ISSUED + 60_000, ISSUED)).toBe(false);
+    expect(pairingCodeValid(undefined, "A1B2C3D4", ISSUED + 60_000, ISSUED)).toBe(false);
   });
 
-  test("only the exact bearer token authorizes", () => {
+  test("the authorization scheme is exact", () => {
     expect(authorize(`Bearer ${TOKEN}`, TOKEN)).toBe(true);
-    expect(authorize(`bearer ${TOKEN}`, TOKEN)).toBe(true);
-    expect(authorize("Bearer wrong", TOKEN)).toBe(false);
-    expect(authorize(undefined, TOKEN)).toBe(false);
+    expect(authorize(`bearer ${TOKEN}`, TOKEN)).toBe(false);
     expect(authorize(TOKEN, TOKEN)).toBe(false);
     expect(authorize("Bearer ", TOKEN)).toBe(false);
+    expect(authorize(undefined, TOKEN)).toBe(false);
   });
 });
 
-test.describe("route whitelist", () => {
-  test("lists exactly the routes the phone may use", () => {
+test.describe("routes and exposure", () => {
+  test("four routes, and nothing else exists", () => {
     expect(matchRoute("POST", "/api/pair")?.name).toBe("pair");
-    expect(matchRoute("GET", "/api/state")?.name).toBe("state");
-    expect(matchRoute("GET", "/api/tasks")?.name).toBe("tasks");
-    expect(matchRoute("GET", "/api/session/abc/transcript")?.params.sessionId).toBe("abc");
+    expect(matchRoute("GET", "/api/bootstrap")?.name).toBe("bootstrap");
+    expect(matchRoute("POST", "/api/stream")?.name).toBe("stream");
     expect(matchRoute("POST", "/api/session/abc/message")?.name).toBe("message");
-    expect(matchRoute("POST", "/api/session/abc/stop")?.name).toBe("stop");
-  });
-
-  test("everything else is absent, not merely hidden", () => {
     for (const [method, path] of [
+      ["POST", "/api/session/abc/stop"],
+      ["GET", "/api/tasks"],
       ["GET", "/api/settings"],
       ["POST", "/api/session/abc/terminal"],
       ["GET", "/api/workspace/files"],
-      ["POST", "/api/session/abc/attachments"],
-      ["GET", "/api/review/diff"],
       ["DELETE", "/api/state"],
-      ["GET", "/api/session/abc/message"],
-      ["POST", "/api/session/abc/transcript"],
-      ["GET", "/api/session/abc/terminal"],
     ] as const) {
       expect(matchRoute(method, path)).toBeNull();
     }
   });
-});
 
-test.describe("transcript cursor", () => {
-  // Sequence numbers, not array positions: the ring drops old rows, and a cursor stays meaningful.
-  const entries: MobileEntry[] = Array.from({ length: 10 }, (_, index) => ({
-    seq: 100 + index,
-    id: `e${index}`,
-    text: `t${index}`,
-  }));
-  const ring = appendToRing([], entries, 4); // retains seq 106..109
-
-  test("the ring keeps only its newest entries", () => {
-    expect(ring.map((entry) => entry.seq)).toEqual([106, 107, 108, 109]);
-    const grown = appendToRing(ring, [{ seq: 110, id: "e10", text: "t10" }], 4);
-    expect(grown.map((entry) => entry.seq)).toEqual([107, 108, 109, 110]);
-  });
-
-  test("resumes after the cursor", () => {
-    const slice = sliceTranscript(ring, 107);
-    expect(slice.entries.map((entry) => entry.seq)).toEqual([108, 109]);
-    expect(slice.cursor).toBe(109);
-    expect(slice.reset).toBe(false);
-  });
-
-  test("a fresh client gets the whole ring; a future cursor gets nothing new", () => {
-    expect(sliceTranscript(ring, undefined).entries).toHaveLength(4);
-    const ahead = sliceTranscript(ring, 999);
-    expect(ahead.entries).toEqual([]);
-    expect(ahead.reset).toBe(false);
-  });
-
-  test("a cursor the ring has already dropped asks for a reset", () => {
-    // 105 is one before the oldest retained entry: that gap is real, so the client must resnapshot.
-    expect(sliceTranscript(ring, 105).reset).toBe(true);
-    expect(sliceTranscript(ring, 106).reset).toBe(false);
-  });
-});
-
-test.describe("projection and audit", () => {
-  test("the state projection carries no draft text, paths or provider keys", () => {
-    const projected = projectState({
-      selectedSessionId: "s1",
-      selectedWorkspaceId: "w1",
-      composerDraft: "secret draft",
-      providerConfig: { provider: "magpie", apiKey: "sk-live-should-never-leak" },
-      sessionCommandsBySession: { s1: [{ name: "deploy" }] },
-      workspaces: [
-        {
-          id: "w1",
-          name: "wealth-lab",
-          path: "/Users/fishfu/wealth-lab",
-          sessions: [
-            { id: "s1", title: "Review", status: "running", runningSince: "2026-11-27T00:00:00Z" },
-          ],
-        },
-      ],
+  test("a funnel configuration refuses to start remote access", () => {
+    const serveOnly = JSON.stringify({ TCP: { "443": { HTTPS: true } }, AllowFunnel: {} });
+    const withFunnel = JSON.stringify({
+      TCP: { "443": { HTTPS: true } },
+      AllowFunnel: { "ts.net:443": true },
     });
-    const text = JSON.stringify(projected);
+    expect(parseServeStatus(serveOnly)).toEqual({ funnel: false, https: true });
+    expect(parseServeStatus(withFunnel).funnel).toBe(true);
+    expect(parseServeStatus("not json")).toEqual({ funnel: true, https: false });
+  });
+});
+
+test.describe("snapshot and live updates", () => {
+  const rows: MobileRow[] = [
+    { id: "r1", position: 1, role: "user", text: "跑一下测试" },
+    { id: "r2", position: 2, role: "tool", category: "command", label: "4 commands" },
+    { id: "r3", position: 3, role: "assistant", text: "失败在取整" },
+  ];
+
+  test("the snapshot is the whole projected transcript, and says when it was cut", () => {
+    const snapshot = projectSnapshot({
+      workspaceName: "wealth-lab",
+      sessionTitle: "PR #32 fixes",
+      status: "running",
+      runningSince: "2026-11-27T00:00:00Z",
+      generation: "g7",
+      rows,
+    });
+    expect(snapshot.session).toEqual({
+      title: "PR #32 fixes",
+      workspaceName: "wealth-lab",
+      status: "running",
+      runningSince: "2026-11-27T00:00:00Z",
+    });
+    expect(snapshot.generation).toBe("g7");
+    expect(snapshot.rows).toEqual(rows);
+    expect(snapshot.truncated).toBe(false);
+    expect(
+      projectSnapshot({ ...snapshot, rows, maxRows: 1 }).truncated,
+    ).toBe(true);
+  });
+
+  test("an update replaces by id in place, a removal drops the row", () => {
+    const grown = applyTranscriptEvent(rows, {
+      type: "upsert",
+      row: { id: "r3", position: 3, role: "assistant", text: "失败在取整，已定位" },
+    });
+    expect(grown.map((row) => row.id)).toEqual(["r1", "r2", "r3"]);
+    expect(grown[2]?.text).toBe("失败在取整，已定位");
+
+    const appended = applyTranscriptEvent(grown, {
+      type: "upsert",
+      row: { id: "r4", position: 4, role: "assistant", text: "补完了回归" },
+    });
+    expect(appended.map((row) => row.id)).toEqual(["r1", "r2", "r3", "r4"]);
+
+    const removed = applyTranscriptEvent(appended, { type: "remove", id: "r2" });
+    expect(removed.map((row) => row.id)).toEqual(["r1", "r3", "r4"]);
+  });
+
+  test("a projection carries no draft, path, provider key or command text", () => {
+    const text = JSON.stringify(
+      projectSnapshot({
+        workspaceName: "wealth-lab",
+        sessionTitle: "PR #32 fixes",
+        status: "idle",
+        generation: "g1",
+        rows,
+        draft: "secret draft",
+        workspacePath: "/Users/fishfu/wealth-lab",
+        providerApiKey: "sk-live-should-never-leak",
+      }),
+    );
     expect(text).not.toContain("secret draft");
     expect(text).not.toContain("/Users/");
     expect(text).not.toContain("sk-live-should-never-leak");
-    expect(text).not.toContain("deploy");
-    expect(projected.sessions).toEqual([
-      { id: "s1", title: "Review", status: "running", runningSince: "2026-11-27T00:00:00Z" },
-    ]);
+    expect(text).not.toContain("pytest");
   });
+});
 
-  test("an audit line names the action without echoing message text", () => {
+test.describe("audit and send ledger", () => {
+  test("an audit line names the action without echoing text", () => {
     const line = auditLine({
       at: "2026-11-27T10:00:00.000Z",
-      ip: "100.64.0.9",
+      peer: "tailnet:fishfu-phone",
       action: "message",
       sessionId: "s1",
       bytes: 42,
     });
-    expect(line).toBe("2026-11-27T10:00:00.000Z 100.64.0.9 message s1 42B");
+    expect(line).toBe("2026-11-27T10:00:00.000Z tailnet:fishfu-phone message s1 42B");
+  });
+
+  const entry = { accepted: true as const, outcome: "queued" as const };
+
+  test("the same request id returns the first outcome, a new one sends again", () => {
+    const ledger: SendLedger = new Map();
+    expect(rememberSend(ledger, "req-1", "w1:s1", entry, ISSUED)).toEqual({
+      replayed: false,
+      outcome: entry,
+    });
+    expect(rememberSend(ledger, "req-1", "w1:s1", entry, ISSUED + 1_000).replayed).toBe(true);
+    expect(rememberSend(ledger, "req-1", "w1:s2", entry, ISSUED + 1_000).replayed).toBe(false);
+  });
+
+  test("an expired id sends again, and a changed body is refused", () => {
+    const ledger: SendLedger = new Map();
+    rememberSend(ledger, "req-2", "w1:s1", entry, ISSUED);
+    expect(rememberSend(ledger, "req-2", "w1:s1", entry, ISSUED + 11 * 60_000).replayed).toBe(false);
+    expect(
+      rememberSend(ledger, "req-3", "w1:s1", entry, ISSUED, {
+        body: "other",
+        previousBody: "first",
+      }).conflict,
+    ).toBe(true);
   });
 });

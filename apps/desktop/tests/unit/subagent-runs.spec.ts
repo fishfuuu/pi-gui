@@ -221,6 +221,20 @@ test.describe("subagent run listing", () => {
     expect(JSON.stringify(listing)).not.toContain("/Users/");
   });
 
+  test("a symlinked run directory is refused before its records are read", async () => {
+    const pi = await fixture();
+    const outside = await mkdtemp(join(tmpdir(), "outside-run-"));
+    await writeFile(
+      join(outside, `${TASK}.json`),
+      JSON.stringify(delegateMeta(TASK)),
+    );
+    await symlink(outside, join(pi, "tasks", "01a1fc0b-bdb3-7112-9e52-1a7069443d37-999"));
+
+    const listing = await listSubagentRuns({ piDir: pi, sessionId: SESSION, now: NOW });
+
+    expect(listing.runs).toEqual([]);
+  });
+
   test("a symlinked record is refused even when the target is a valid delegate", async () => {
     const pi = await fixture();
     const outside = await mkdtemp(join(tmpdir(), "outside-"));
