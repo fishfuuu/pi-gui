@@ -119,6 +119,7 @@ export const desktopIpc = {
   stateRequest: "pi-gui:state-request",
   stateChanged: "pi-gui:state-changed",
   getTaskWorkbenchTemplate: "pi-gui:get-task-workbench-template",
+  listSubagentRuns: "pi-gui:list-subagent-runs",
   saveTaskWorkbenchTemplate: "pi-gui:save-task-workbench-template",
   selectedTranscriptRequest: "pi-gui:selected-transcript-request",
   selectedTranscriptChanged: "pi-gui:selected-transcript-changed",
@@ -720,6 +721,23 @@ export function isCloseFocusedSurfaceShortcut(input: {
  */
 export const drawWindowControlsArgument = "--pi-draw-window-controls";
 
+/** One delegate run a thread launched, projected from its task metadata. No filesystem paths. */
+export interface SubagentRunSummary {
+  readonly taskId: string;
+  readonly name: string;
+  readonly status: string;
+  readonly model?: string;
+  readonly childSessionId?: string;
+  readonly startedAt?: string;
+  readonly endedAt?: string;
+}
+
+export interface SubagentRunList {
+  readonly runs: readonly SubagentRunSummary[];
+  /** True when a budget stopped the scan, so the list may be shorter than the disk. */
+  readonly scanTruncated: boolean;
+}
+
 export interface PiDesktopApi {
   platform: NodeJS.Platform;
   /** True when the window has no native title bar and the app draws its own. */
@@ -728,6 +746,7 @@ export interface PiDesktopApi {
   ping(): Promise<string>;
   getState(): Promise<DesktopAppState>;
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
+  listSubagentRuns(target: SessionRef): Promise<SubagentRunList>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
   onStateChanged(listener: PiDesktopStateListener): () => void;
   getSelectedTranscript(): Promise<SelectedTranscriptRecord | null>;

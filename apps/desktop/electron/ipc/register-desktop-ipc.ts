@@ -27,6 +27,7 @@ import { WorkbenchRequests, type WorkbenchOwner } from "./workbench-requests";
 import type { DesktopExtensionViewOwner } from "../extensions/extension-view-owner";
 import { registerExtensionViewRequests } from "./extension-view-requests";
 import { registerReviewRequests, type ReviewRequestsOwner } from "./review-requests";
+import { listSubagentRuns } from "../subagents/subagent-runs";
 import { mainFrameHandler } from "./main-frame-ipc";
 import { assertComposerAttachmentPixels } from "./composer-attachment-pixels";
 import {
@@ -253,6 +254,24 @@ export function registerDesktopIpc({
     }
     return sender;
   };
+  handleMainFrame(desktopIpc.listSubagentRuns, expectSessionTarget, (target, request) => {
+    // The request must name the session this window is actually showing. Reading the selection from
+    // the sender's own view keeps two windows apart, and a stale renderer cannot borrow another
+    // window's artifacts.
+    const selected = windows.targetForSender(request.event.sender);
+    if (
+      !selected ||
+      selected.workspaceId !== target.workspaceId ||
+      selected.sessionId !== target.sessionId
+    ) {
+      throw new Error("Subagent runs were requested for a session this window is not showing.");
+    }
+    const workspacePath = owners.workspace.getWorkspacePath(target.workspaceId);
+    if (!workspacePath) {
+      throw new Error(`Unknown workspace: ${target.workspaceId}`);
+    }
+    return listSubagentRuns({ piDir: path.join(workspacePath, ".pi"), sessionId: target.sessionId });
+  });
   handleMainFrame(desktopIpc.getTaskWorkbenchTemplate, expectSessionTarget, (target, request) => {
     trackWorkbenchSender(request.contents);
     return workbench.get(target);

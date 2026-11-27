@@ -1221,6 +1221,11 @@ export default function App() {
                 }
                 extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
                 backgroundTasks={backgroundTasks}
+                subagentTarget={
+                  selectedWorkspace && selectedSession
+                    ? { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }
+                    : undefined
+                }
                 provider={resolvedSessionProvider}
                 modelId={resolvedSessionModelId}
                 thinkingLevel={resolvedSessionThinkingLevel}

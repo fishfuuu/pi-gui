@@ -35,6 +35,7 @@ import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
+import type { SessionRef } from "@pi-gui/session-driver";
 import type { BackgroundTaskState } from "./background-tasks";
 import { RunningTasksBadge } from "./running-tasks-badge";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
@@ -49,6 +50,8 @@ interface ComposerPanelProps {
   readonly extensionFlags?: ExtensionFlagValues;
   /** Background work this thread launched, running or finished. */
   readonly backgroundTasks?: readonly BackgroundTaskState[];
+  /** The thread the badge reads delegate runs for; absent before a session is selected. */
+  readonly subagentTarget?: SessionRef;
   readonly activeSlashCommand?: ComposerSlashCommand;
   readonly activeSlashCommandMeta?: string;
   readonly composerDraft: string;
@@ -109,6 +112,7 @@ export function ComposerPanel({
   usage,
   extensionFlags,
   backgroundTasks,
+  subagentTarget,
   activeSlashCommand,
   activeSlashCommandMeta,
   composerDraft,
@@ -232,7 +236,7 @@ export function ComposerPanel({
                     onSetThinking={onSetThinking}
                   />
                   <ExtensionFlagsBadge values={extensionFlags} />
-                  <RunningTasksBadge tasks={backgroundTasks ?? []} />
+                  <RunningTasksBadge tasks={backgroundTasks ?? []} target={subagentTarget} />
                   <ContextMeter usage={usage} />
                 </div>
                 <div className="composer__actions">

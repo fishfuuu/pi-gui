@@ -1367,6 +1367,20 @@
   color: var(--error);
 }
 
+.running-tasks__section {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  padding: 4px 6px 2px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.running-tasks__item--idle .running-tasks__name {
+  color: var(--muted);
+}
+
 .running-tasks__meta {
   grid-column: 2;
   grid-row: 1;
