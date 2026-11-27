@@ -22,6 +22,7 @@ import {
 } from "../composer-attachments";
 import { parseTreeComposerCommand } from "../composer-commands";
 import { formatAnnotatedPrompt } from "../annotations/annotation-prompt";
+import { decorateSubmitPrompt, type ThreadReference } from "../thread-mentions";
 import type { TranscriptAnnotations } from "../annotations/use-transcript-annotations";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 
@@ -44,6 +45,8 @@ interface UseSessionComposerParams {
   readonly appendNewThreadAttachment: (attachment: ComposerImageAttachment) => void;
   readonly onNewThreadComposerError: (message: string) => void;
   readonly annotations: TranscriptAnnotations;
+  /** Threads the draft points at, resolved by the renderer from the live thread list. */
+  readonly threadReferences?: readonly ThreadReference[];
 }
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
@@ -67,6 +70,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     appendNewThreadAttachment,
     onNewThreadComposerError,
     annotations,
+    threadReferences,
   } = params;
 
   // Attachments optimistically hidden while their submit is in flight. Scoped to the
@@ -133,9 +137,12 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     const previousDraft = composerDraft;
     // A slash command keeps its annotations for the next message rather than breaking the command.
     const sentAnnotations = composerDraft.trimStart().startsWith("/") ? null : annotations.take();
-    const text = sentAnnotations?.taken.length
+    const composed = sentAnnotations?.taken.length
       ? formatAnnotatedPrompt(sentAnnotations.taken, previousDraft)
       : previousDraft;
+    // The references travel as one trailing block, derived from the tokens still in the draft, so a
+    // dropped token cannot leave a stale pointer and a slash command stays untouched.
+    const text = decorateSubmitPrompt(composed, threadReferences ?? [], selectedSession?.id);
     setComposerDraft("");
     const submittedIds = new Set(composerAttachments.map((attachment) => attachment.id));
     if (submittedIds.size > 0) {

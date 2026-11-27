@@ -9,6 +9,11 @@ import {
 } from "react";
 import type { RuntimeExtensionRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { extensionSourceSummary } from "../../extensions/extension-display";
+import {
+  isSlashDraft,
+  threadMentionToken,
+  type ThreadReference,
+} from "../thread-mentions";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import { nextMenuIndex } from "./use-slash-menu";
 
@@ -28,6 +33,15 @@ export type MentionOption =
       readonly id: string;
       readonly insertText: string;
       readonly filePath: string;
+    }
+  | {
+      readonly kind: "thread";
+      readonly id: string;
+      readonly insertText: string;
+      readonly sessionId: string;
+      readonly label: string;
+      readonly meta: string;
+      readonly running: boolean;
     };
 
 interface UseMentionMenuParams {
@@ -37,6 +51,9 @@ interface UseMentionMenuParams {
   readonly workspaceId: string | undefined;
   readonly runtime?: RuntimeSnapshot;
   readonly api: PiDesktopApi | undefined;
+  /** Threads this prompt may point at; the current one and archived ones are already excluded. */
+  readonly threadCandidates?: readonly ThreadReference[];
+  readonly currentSessionId?: string;
   readonly onEnableExtension?: (filePath: string) => Promise<void>;
 }
 
@@ -50,6 +67,34 @@ export interface MentionMenuState {
 }
 
 // Match @<query> at end of string (or preceded by whitespace)
+/** Thread candidates, matched on title and project so a reader can type either. */
+function buildThreadMentionOptions(
+  candidates: readonly ThreadReference[],
+  lowerQuery: string,
+  currentSessionId: string | undefined,
+): MentionOption[] {
+  return candidates
+    .filter((candidate) => candidate.sessionId !== currentSessionId)
+    .filter(
+      (candidate) =>
+        lowerQuery.length === 0 ||
+        candidate.title.toLowerCase().includes(lowerQuery) ||
+        candidate.workspaceName.toLowerCase().includes(lowerQuery),
+    )
+    .slice(0, 5)
+    .map((candidate) => ({
+      kind: "thread" as const,
+      id: `thread:${candidate.sessionId}`,
+      insertText: threadMentionToken(candidate),
+      sessionId: candidate.sessionId,
+      label: candidate.title,
+      meta: candidate.running
+        ? `${candidate.workspaceName} · running`
+        : candidate.workspaceName,
+      running: candidate.running,
+    }));
+}
+
 function extractMentionQuery(text: string): { query: string; atIndex: number } | null {
   // Find the last @ that could be a mention trigger
   const match = /(?:^|\s)@([^\s]*)$/.exec(text);
@@ -68,6 +113,8 @@ export function useMentionMenu({
   workspaceId,
   runtime,
   api,
+  threadCandidates,
+  currentSessionId,
   onEnableExtension,
 }: UseMentionMenuParams): MentionMenuState {
   const [allFiles, setAllFiles] = useState<readonly string[]>([]);
@@ -144,8 +191,22 @@ export function useMentionMenu({
         insertText: filePath,
         filePath,
       }));
-    return [...extensionOptions, ...fileOptions];
-  }, [allFiles, mentionMatch, pendingEnablePaths, runtime?.extensions]);
+    // A typed slash command owns the composer: offering a thread there would let Enter pick a
+    // reference instead of submitting the command the reader is writing.
+    const threadOptions =
+      isSlashDraft(composerDraft) || !threadCandidates?.length
+        ? []
+        : buildThreadMentionOptions(threadCandidates, lowerQuery, currentSessionId);
+    return [...threadOptions, ...extensionOptions, ...fileOptions];
+  }, [
+    allFiles,
+    composerDraft,
+    currentSessionId,
+    mentionMatch,
+    pendingEnablePaths,
+    runtime?.extensions,
+    threadCandidates,
+  ]);
 
   const showMentionMenu = mentionOptions.length > 0;
 

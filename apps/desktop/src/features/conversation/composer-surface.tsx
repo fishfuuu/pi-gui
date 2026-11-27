@@ -18,6 +18,7 @@ import type {
 import { hasFilesInDataTransfer } from "./composer-attachments";
 import { ExtensionDock, type ExtensionDockModel } from "../extensions/extension-session-ui";
 import {
+  ChatIcon,
   ExtensionIcon,
   FileIcon,
   ModelIcon,
@@ -32,6 +33,7 @@ import { QueuedComposerMessages } from "./queued-composer-messages";
 
 type ExtensionMentionOption = Extract<MentionOption, { kind: "extension" }>;
 type FileMentionOption = Extract<MentionOption, { kind: "file" }>;
+type ThreadMentionOption = Extract<MentionOption, { kind: "thread" }>;
 
 interface ComposerSurfaceProps {
   readonly lastError?: string;
@@ -414,9 +416,22 @@ function MentionMenuSections({
   const fileOptions = options.filter(
     (option): option is FileMentionOption => option.kind === "file",
   );
+  const threadOptions = options.filter(
+    (option): option is ThreadMentionOption => option.kind === "thread",
+  );
 
   return (
     <>
+      {threadOptions.length > 0 ? (
+        <MentionMenuSection
+          title="Threads"
+          options={threadOptions}
+          selectedIndex={selectedIndex}
+          allOptions={options}
+          onSelect={onSelect}
+          onEnableExtension={onEnableExtension}
+        />
+      ) : null}
       {extensionOptions.length > 0 ? (
         <MentionMenuSection
           title="Extensions"
@@ -527,6 +542,24 @@ function MentionMenuItem({
           </button>
         )}
       </div>
+    );
+  }
+
+  if (option.kind === "thread") {
+    return (
+      <button
+        className={`mention-menu__item ${active ? "mention-menu__item--active" : ""}`}
+        type="button"
+        onClick={() => onSelect(option)}
+      >
+        <span className="mention-menu__icon" aria-hidden="true">
+          <ChatIcon />
+        </span>
+        <span className="mention-menu__file">
+          <span className="mention-menu__filename">{option.label}</span>
+          <span className="mention-menu__dirname">{option.meta}</span>
+        </span>
+      </button>
     );
   }
 

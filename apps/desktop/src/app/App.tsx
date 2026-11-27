@@ -93,6 +93,7 @@ import { applyTheme, getActiveTheme, useActiveTheme } from "../ui/active-theme";
 import { deriveWorkspaceContext } from "./workspace-context";
 import { useTreeForkModals } from "../features/conversation/hooks/use-tree-fork-modals";
 import { useComposerDraftSync } from "../features/conversation/hooks/use-composer-draft-sync";
+import type { ThreadReference } from "../features/conversation/thread-mentions";
 import { useSessionComposer } from "../features/conversation/hooks/use-session-composer";
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
@@ -297,7 +298,6 @@ export default function App() {
       }),
     [pins.timeline, selectedSessionRunning, selectedSession?.runningSince, turnChanges.turns],
   );
-  const backgroundTasks = useMemo(() => deriveBackgroundTasks(pins.timeline), [pins.timeline]);
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
     rows: timelineRows,
@@ -536,6 +536,24 @@ export default function App() {
     [api, selectedWorkspace],
   );
 
+  const threadCandidates = useMemo<ThreadReference[]>(() => {
+    const candidates: ThreadReference[] = [];
+    for (const workspace of snapshot?.workspaces ?? []) {
+      for (const session of workspace.sessions) {
+        if (session.archivedAt) continue;
+        candidates.push({
+          sessionId: session.id,
+          workspaceId: workspace.id,
+          workspaceName: workspace.name,
+          title: session.title,
+          running: session.status === "running",
+          qualified: workspace.id !== selectedWorkspace?.id,
+        });
+      }
+    }
+    return candidates;
+  }, [snapshot?.workspaces, selectedWorkspace?.id]);
+
   const mentionMenu = useMentionMenu({
     composerDraft,
     setComposerDraft,
@@ -543,6 +561,8 @@ export default function App() {
     workspaceId: selectedWorkspace?.id,
     runtime: selectedRuntime,
     api,
+    threadCandidates,
+    currentSessionId: selectedSession?.id,
     onEnableExtension: enableSelectedMentionExtension,
   });
 
@@ -606,6 +626,7 @@ export default function App() {
     snapshot,
     setSnapshot,
     selectedSession,
+    threadReferences: threadCandidates,
     composerDraft,
     setComposerDraft,
     composerDraftRef,
@@ -1220,7 +1241,6 @@ export default function App() {
                     : undefined
                 }
                 extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
-                backgroundTasks={backgroundTasks}
                 subagentTarget={
                   selectedWorkspace && selectedSession
                     ? { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }

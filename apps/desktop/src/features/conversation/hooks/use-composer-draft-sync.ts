@@ -1,3 +1,4 @@
+import { stripThreadReferenceBlock } from "../thread-mentions";
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type { ComposerDraftSyncSource, DesktopAppState } from "../../../../contracts/desktop-state";
@@ -79,8 +80,11 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
       handledComposerSyncNonceRef.current = snapshot.composerDraftSyncNonce;
       acknowledgedLocalEditGenerationRef.current = localEditGenerationRef.current;
       pendingComposerDraftRef.current = null;
-      composerDraftRef.current = snapshot.composerDraft;
-      setComposerDraftState(snapshot.composerDraft);
+      // A queued message is handed back with its reference block; the draft shows the words the
+      // reader typed, and the block is rebuilt on the next submit.
+      const hydrated = stripThreadReferenceBlock(snapshot.composerDraft);
+      composerDraftRef.current = hydrated;
+      setComposerDraftState(hydrated);
       return;
     }
 
@@ -97,8 +101,9 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
 
     acknowledgedLocalEditGenerationRef.current = localEditGenerationRef.current;
     pendingComposerDraftRef.current = null;
-    composerDraftRef.current = snapshot.composerDraft;
-    setComposerDraftState(snapshot.composerDraft);
+    const adopted = stripThreadReferenceBlock(snapshot.composerDraft);
+    composerDraftRef.current = adopted;
+    setComposerDraftState(adopted);
   }, [
     selectedSessionKey,
     snapshot?.composerDraft,
