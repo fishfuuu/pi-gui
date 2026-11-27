@@ -60,12 +60,14 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
     };
   }, [open, load]);
 
-  if (runningCount === 0 && !open) {
+  // Hidden only when this thread never launched anything: a finished run still leaves the entry
+  // reachable, otherwise the surface is impossible to find the moment work ends.
+  if (runs.length === 0 && !open) {
     return null;
   }
   const label =
     runningCount === 0
-      ? "No background work"
+      ? "No background work running"
       : runningCount === 1
         ? "1 task running"
         : `${runningCount} tasks running`;
@@ -73,17 +75,23 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
     <div className="running-tasks">
       <button
         type="button"
-        className="running-tasks__badge"
+        className={`running-tasks__badge${runningCount === 0 ? " running-tasks__badge--idle" : ""}`}
         aria-expanded={open}
         aria-label={label}
+        title={label}
         data-testid="running-tasks-badge"
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="running-tasks__dot" aria-hidden="true" />
+        {runningCount > 0 ? <span className="running-tasks__dot" aria-hidden="true" /> : null}
         <span className="running-tasks__count">{runningCount}</span>
       </button>
       {open ? (
         <ul className="running-tasks__list" data-testid="running-tasks-list">
+          {runningCount === 0 ? (
+            <li className="running-tasks__item running-tasks__item--idle">
+              <span className="running-tasks__name">没有正在运行的任务</span>
+            </li>
+          ) : null}
           {runningShell.map((run) => (
             <li key={run.taskId} className="running-tasks__item running-tasks__item--running">
               <span className="running-tasks__name">{run.name}</span>

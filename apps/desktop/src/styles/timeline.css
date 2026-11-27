@@ -1377,6 +1377,10 @@
   text-transform: uppercase;
 }
 
+.running-tasks__badge--idle {
+  opacity: 0.55;
+}
+
 .running-tasks__item--idle .running-tasks__name {
   color: var(--muted);
 }
