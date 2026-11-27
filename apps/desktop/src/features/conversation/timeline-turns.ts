@@ -14,6 +14,26 @@ import type {
 
 const MIN_WORKED_DURATION_MS = 1_000;
 
+/**
+ * A model can emit a lone period between tool calls as a filler message. Rendered as a row it
+ * becomes a stray dot; worse, it splits the run of work rows, so a turn that polled five times
+ * draws five groups instead of one. A text block holding nothing but punctuation and whitespace
+ * carries no meaning a reader can use, so it never reaches the timeline.
+ */
+const FILLER_ASSISTANT_TEXT = /^[\s.,，。·•…⋯;；:：!！?？_=*~'"`^|/\\—-]+$/u;
+
+export function isFillerAssistantText(text: string): boolean {
+  return text.length > 0 && FILLER_ASSISTANT_TEXT.test(text);
+}
+
+function keepsTranscriptItem(item: TimelineTranscriptItem): boolean {
+  return !(
+    item.kind === "message" &&
+    item.role === "assistant" &&
+    isFillerAssistantText(item.text)
+  );
+}
+
 function isUserMessage(item: TimelineTranscriptItem | undefined): boolean {
   return item?.kind === "message" && item.role === "user";
 }
@@ -38,6 +58,18 @@ function isUserMessage(item: TimelineTranscriptItem | undefined): boolean {
  * where the newest output appears.
  */
 export function buildDisplayTimelineItems(
+  transcript: readonly TimelineTranscriptItem[],
+  options: {
+    readonly lastTurnRunning?: boolean;
+    /** When the running turn started; shown as elapsed time on the "Working" line. */
+    readonly runningSince?: string;
+    readonly turnChanges?: readonly TurnChangeSummary[];
+  } = {},
+): readonly DisplayTimelineItem[] {
+  return buildVisibleTimelineItems(transcript.filter(keepsTranscriptItem), options);
+}
+
+function buildVisibleTimelineItems(
   transcript: readonly TimelineTranscriptItem[],
   options: {
     readonly lastTurnRunning?: boolean;
@@ -147,7 +179,8 @@ export function turnCopies(
       const entry = transcript[cursor];
       if (entry?.kind !== "message" || entry.role !== "assistant") continue;
       lastReply = entry.id;
-      if (entry.text.trim().length > 0) texts.push(entry.text);
+      if (entry.text.trim().length > 0 && !isFillerAssistantText(entry.text))
+        texts.push(entry.text);
     }
     if (lastReply !== undefined && texts.length > 0) copies.set(lastReply, texts.join("\n\n"));
     turnStart = index + 1;

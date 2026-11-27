@@ -178,3 +178,54 @@ test.describe("background task notices", () => {
     expect(items.filter((item) => item.kind === "custom").map((item) => item.id)).toEqual(["n1"]);
   });
 });
+
+const filler = (id: string, at: string, text = "。"): TimelineTranscriptItem => ({
+  kind: "message",
+  id,
+  sourceMessageId: id,
+  role: "assistant",
+  text,
+  createdAt: at,
+});
+
+test.describe("filler replies", () => {
+  test("a lone period neither renders nor splits the work rows", () => {
+    const items = buildDisplayTimelineItems([
+      user("u1", "2026-11-26T00:00:00Z"),
+      tool("t1", "2026-11-26T00:00:01Z"),
+      filler("f1", "2026-11-26T00:00:02Z"),
+      tool("t2", "2026-11-26T00:00:03Z"),
+      filler("f2", "2026-11-26T00:00:04Z", "."),
+      tool("t3", "2026-11-26T00:00:05Z"),
+      reply("a1", "2026-11-26T00:00:09Z"),
+    ]);
+
+    const groups = workGroups(items);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.items.map((row) => row.id)).toEqual(["t1", "t2", "t3"]);
+    expect(items.some((item) => item.kind === "message" && item.id.startsWith("f"))).toBe(false);
+  });
+
+  test("a short real reply is not mistaken for filler", () => {
+    const items = buildDisplayTimelineItems([
+      user("u1", "2026-11-26T00:00:00Z"),
+      tool("t1", "2026-11-26T00:00:01Z"),
+      filler("ok", "2026-11-26T00:00:02Z", "OK"),
+      reply("a1", "2026-11-26T00:00:09Z"),
+    ]);
+
+    expect(items.some((item) => item.kind === "message" && item.id === "ok")).toBe(true);
+    expect(workGroups(items)).toHaveLength(0);
+  });
+
+  test("copying a turn leaves the filler out", () => {
+    const copies = turnCopies([
+      user("u1", "2026-11-26T00:00:00Z"),
+      filler("f1", "2026-11-26T00:00:01Z"),
+      reply("a1", "2026-11-26T00:00:02Z"),
+      reply("a2", "2026-11-26T00:00:03Z"),
+    ]);
+
+    expect(copies.get("a2")).toBe("a1\n\na2");
+  });
+});
