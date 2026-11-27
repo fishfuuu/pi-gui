@@ -1351,11 +1351,39 @@
 }
 
 .running-tasks__item {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  padding: 4px 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
   font-size: 12px;
+}
+
+.running-tasks__item--running .running-tasks__name {
+  color: var(--ink);
+}
+
+.running-tasks__item--failed .running-tasks__name {
+  color: var(--error);
+}
+
+.running-tasks__meta {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.running-tasks__path {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .running-tasks__name {

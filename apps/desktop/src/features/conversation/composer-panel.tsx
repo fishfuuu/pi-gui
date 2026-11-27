@@ -35,7 +35,7 @@ import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
-import type { TimelineToolCall } from "../../../contracts/timeline-types";
+import type { BackgroundTaskState } from "./background-tasks";
 import { RunningTasksBadge } from "./running-tasks-badge";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 
@@ -47,8 +47,8 @@ interface ComposerPanelProps {
   readonly usage?: SessionUsageSnapshot;
   /** Flag values this thread's pi session started with. */
   readonly extensionFlags?: ExtensionFlagValues;
-  /** Background runs this thread has not finished yet. */
-  readonly runningTasks?: readonly TimelineToolCall[];
+  /** Background work this thread launched, running or finished. */
+  readonly backgroundTasks?: readonly BackgroundTaskState[];
   readonly activeSlashCommand?: ComposerSlashCommand;
   readonly activeSlashCommandMeta?: string;
   readonly composerDraft: string;
@@ -108,7 +108,7 @@ export function ComposerPanel({
   runtime,
   usage,
   extensionFlags,
-  runningTasks,
+  backgroundTasks,
   activeSlashCommand,
   activeSlashCommandMeta,
   composerDraft,
@@ -232,7 +232,7 @@ export function ComposerPanel({
                     onSetThinking={onSetThinking}
                   />
                   <ExtensionFlagsBadge values={extensionFlags} />
-                  <RunningTasksBadge calls={runningTasks ?? []} />
+                  <RunningTasksBadge tasks={backgroundTasks ?? []} />
                   <ContextMeter usage={usage} />
                 </div>
                 <div className="composer__actions">
