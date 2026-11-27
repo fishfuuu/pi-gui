@@ -1,0 +1,61 @@
+# fubuji custom build
+
+This tree is a fork of [minghinmatthewlam/pi-gui](https://github.com/minghinmatthewlam/pi-gui)
+(MIT, © Matthew Lam) with local changes to how a long agent run reads on screen.
+It is a personal build: it is not the upstream product, and upstream's installers
+must never be applied over it.
+
+- Fork: `fishfuuu/pi-gui`, branch `fubuji/pi-gui-custom`
+- Upstream base: `faf8edd` (`origin/main` when the branch started)
+- Remotes: `origin` = the fork, `upstream` = `minghinmatthewlam/pi-gui`
+- Build: `pnpm --dir apps/desktop run package`; the app is installed by copying
+  `apps/desktop/release/mac-arm64/pi-gui.app` to `/Applications/pi-gui.app`
+
+## Rules this fork keeps
+
+- `appId` (`com.pi-gui.desktop`) and `productName` (`pi-gui`) stay as upstream:
+  the installed path, the single-instance lock and the update checker all key off
+  them. A rename is a separate decision, not a side effect of a feature.
+- `electron/platform/update-checker.ts` keeps tracking upstream **without**
+  offering the official installer. It reports that upstream moved; it never
+  downloads a build over ours.
+- Every change lands with its failing-first test and passes
+  `pnpm --dir apps/desktop run typecheck`, `npx playwright test tests/unit/`, and
+  the Electron specs it touches (`tests/core/`).
+
+## Divergence, newest last
+
+| Commit | What it changes |
+| --- | --- |
+| `b886281` | Custom-build identity: update checker reads upstream but refuses the official installer; version label names the base commit. |
+| `b37120d` | Sidebar keeps its plain project rows; the prominent badges and paths are reverted. |
+| `7e0839c` | A finished background-task notice collapses to one row instead of a receipt block. |
+| `1ea9bb8` | A turn's consecutive tool rows draw one scrollable group. |
+| `8e468d2` | That group is collapsed behind one header. |
+| `245b252` | Collapsed runs stop reporting elapsed seconds; Copy/Fork move to the closing reply. |
+| `2a7af4f` | The Copy/Fork row keeps its height while a run streams, so the turn does not jump. |
+| `35ec34b` | Every settled reply gets its Copy row; Fork stays on the reply that closes the turn. |
+| `cc1cc0b` | Copy hands over the turn's whole answer, not one paragraph. |
+| `0aa2482` | A badge reports how many background runs the thread is waiting on. |
+| `537fa0f` | That badge reads launch receipts instead of tool status. |
+| `25c726a` | A reply whose text is only punctuation never reaches the timeline, and no longer splits a group of tool rows. |
+| `722c9d5` | The badge lists the delegates the thread launched, from `.pi/tasks`, and only the live ones. |
+| `feb3ce6` | The composer can point at another thread: `@thread:<sessionId>`, resolved into one trailing block on submit. |
+| `160364a` | The badge counts what is actually running, from each task record's own status. |
+| `045b15a` | Electron coverage for a thread mention: the captured submit carries exactly one block. |
+
+Two further commits (`5d0ff00`) only remove spec files that a later commit
+replaced.
+
+## Syncing upstream
+
+```sh
+scripts/sync-upstream.sh          # fetch, rebase onto upstream/main, then verify
+```
+
+The hot files are `src/features/conversation/{timeline-turns,timeline-item,
+conversation-timeline,composer-surface}.tsx`, `src/app/App.tsx`,
+`contracts/ipc.ts`, `electron/{preload.ts,ipc/register-desktop-ipc.ts}`. When a
+rebase conflicts there, re-read the row above for that area before choosing a
+side: the intent is "less noise per turn, and a truthful count of live work", not
+"a different product".
