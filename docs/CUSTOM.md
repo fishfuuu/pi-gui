@@ -43,6 +43,9 @@ must never be applied over it.
 | `feb3ce6` | The composer can point at another thread: `@thread:<sessionId>`, resolved into one trailing block on submit. |
 | `160364a` | The badge counts what is actually running, from each task record's own status. |
 | `045b15a` | Electron coverage for a thread mention: the captured submit carries exactly one block. |
+| `f9288a3` | The background badge stays reachable once a thread has run anything, instead of vanishing when nothing runs. |
+| `b3dc891` | A delegate row opens that delegate's own transcript, read as a bounded, contained, assistant-text-only tail. |
+| `a40df31` | A clickable phone-client preview under `docs/design/`, and the protocol rules it must obey pinned as a spec first. |
 
 Two further commits (`5d0ff00`) only remove spec files that a later commit
 replaced.
