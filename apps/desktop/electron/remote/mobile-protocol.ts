@@ -1,0 +1,215 @@
+/**
+ * The rules a phone client has to obey before it may touch this app.
+ *
+ * Everything here is pure: routing, authorization, the projection the phone is allowed to see, and
+ * the idempotency ledger for sends. Keeping it free of Electron and the filesystem is what makes the
+ * boundaries testable without a running app.
+ */
+
+export interface MobileRow {
+  readonly id: string;
+  readonly position: number;
+  readonly role: "user" | "assistant" | "tool";
+  readonly text?: string;
+  readonly category?: "command" | "read" | "write" | "search" | "delegate" | "other";
+  readonly label?: string;
+}
+
+export interface MobileSession {
+  readonly title: string;
+  readonly workspaceName: string;
+  readonly status: string;
+  readonly runningSince?: string;
+}
+
+export interface MobileSnapshot {
+  readonly generation: string;
+  readonly session: MobileSession;
+  readonly rows: readonly MobileRow[];
+  readonly truncated: boolean;
+}
+
+export type MobileTranscriptEvent =
+  | { readonly type: "upsert"; readonly row: MobileRow }
+  | { readonly type: "remove"; readonly id: string };
+
+export interface SendOutcome {
+  readonly accepted: boolean;
+  readonly outcome: "accepted" | "queued" | "failed";
+  readonly code?: string;
+}
+
+export interface SendLedgerEntry {
+  readonly scope: string;
+  readonly at: number;
+  readonly outcome: SendOutcome;
+  readonly body: string;
+}
+
+export type SendLedger = Map<string, SendLedgerEntry>;
+
+export interface RouteMatch {
+  readonly name: "pair" | "bootstrap" | "stream" | "message";
+  readonly params: { readonly sessionId?: string };
+}
+
+const PAIRING_CODE = /^[A-Z0-9]{8}$/;
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const PAIRING_TTL_MS = 5 * 60 * 1000;
+const SEND_TTL_MS = 10 * 60 * 1000;
+const DEFAULT_MAX_ROWS = 200;
+const DEFAULT_MAX_TEXT = 4_096;
+
+/** A pairing code is single use and short lived; the comparison is exact, including case. */
+export function pairingCodeValid(
+  input: string | undefined,
+  expected: string,
+  at: number,
+  issuedAt: number,
+): boolean {
+  if (!input || !PAIRING_CODE.test(input) || !PAIRING_CODE.test(expected)) return false;
+  if (at - issuedAt > PAIRING_TTL_MS) return false;
+  return input === expected;
+}
+
+/** `Authorization: Bearer <token>`, spelled exactly. A bare token is not a credential. */
+export function authorize(header: string | undefined, token: string): boolean {
+  if (!header || !token) return false;
+  if (!header.startsWith("Bearer ")) return false;
+  const presented = header.slice("Bearer ".length);
+  return presented.length > 0 && presented === token;
+}
+
+/**
+ * The four routes the phone may use. Anything absent here has no handler behind it, so a request for
+ * settings, a terminal, a diff or a stop cannot reach code that would answer it.
+ */
+export function matchRoute(method: string, path: string): RouteMatch | null {
+  const upper = method.toUpperCase();
+  if (upper === "POST" && path === "/api/pair") return { name: "pair", params: {} };
+  if (upper === "GET" && path === "/api/bootstrap") return { name: "bootstrap", params: {} };
+  if (upper === "POST" && path === "/api/stream") return { name: "stream", params: {} };
+  const message = /^\/api\/session\/([^/]+)\/message$/.exec(path);
+  if (upper === "POST" && message?.[1] && SESSION_ID.test(message[1])) {
+    return { name: "message", params: { sessionId: message[1] } };
+  }
+  return null;
+}
+
+/**
+ * `tailscale serve status --json`. Funnel and serve can share a hostname, so the app refuses to open
+ * remote access whenever any funnel rule exists, and refuses when the status cannot be read at all.
+ */
+export function parseServeStatus(raw: string): { readonly funnel: boolean; readonly https: boolean } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { funnel: true, https: false };
+  }
+  if (!parsed || typeof parsed !== "object") return { funnel: true, https: false };
+  const status = parsed as Record<string, unknown>;
+  const funnelRules = status.AllowFunnel;
+  const funnel =
+    Boolean(funnelRules) &&
+    typeof funnelRules === "object" &&
+    Object.keys(funnelRules as Record<string, unknown>).length > 0;
+  const tcp = status.TCP;
+  const https =
+    Boolean(tcp) &&
+    typeof tcp === "object" &&
+    Object.values(tcp as Record<string, unknown>).some(
+      (handler) => Boolean(handler) && typeof handler === "object" && "HTTPS" in (handler as object),
+    );
+  return { funnel, https };
+}
+
+/**
+ * What the phone is allowed to see. The projection is an allowlist: a field that is not named here
+ * never crosses the wire, so the draft, the workspace path and the provider configuration cannot leak
+ * by accident. Long rows are clipped and the snapshot says it was clipped.
+ */
+export function projectSnapshot(
+  input: {
+    readonly generation: string;
+    readonly workspaceName: string;
+    readonly sessionTitle: string;
+    readonly status: string;
+    readonly runningSince?: string;
+    readonly rows: readonly MobileRow[];
+    readonly maxRows?: number;
+    readonly maxTextLength?: number;
+    readonly [key: string]: unknown;
+  },
+): MobileSnapshot {
+  const maxRows = input.maxRows ?? DEFAULT_MAX_ROWS;
+  const maxText = input.maxTextLength ?? DEFAULT_MAX_TEXT;
+  const kept = input.rows.slice(-maxRows);
+  let clipped = kept.length < input.rows.length;
+  const rows = kept.map((row) => {
+    if (typeof row.text !== "string" || row.text.length <= maxText) return row;
+    clipped = true;
+    return { ...row, text: row.text.slice(0, maxText) };
+  });
+  return {
+    generation: input.generation,
+    session: {
+      title: input.sessionTitle,
+      workspaceName: input.workspaceName,
+      status: input.status,
+      ...(input.runningSince ? { runningSince: input.runningSince } : {}),
+    },
+    rows,
+    truncated: clipped,
+  };
+}
+
+/** A row that already exists is replaced in place; a new one is inserted at its position. */
+export function applyTranscriptEvent(
+  rows: readonly MobileRow[],
+  event: MobileTranscriptEvent,
+): readonly MobileRow[] {
+  if (event.type === "remove") return rows.filter((row) => row.id !== event.id);
+  const existing = rows.findIndex((row) => row.id === event.row.id);
+  if (existing >= 0) {
+    const next = [...rows];
+    next[existing] = event.row;
+    return next;
+  }
+  return [...rows, event.row].sort((left, right) => left.position - right.position);
+}
+
+/** One audit line per write. Message text never appears, so the log cannot become a copy of it. */
+export function auditLine(input: {
+  readonly at: string;
+  readonly peer: string;
+  readonly action: string;
+  readonly sessionId: string;
+  readonly bytes: number;
+}): string {
+  return `${input.at} ${input.peer} ${input.action} ${input.sessionId} ${input.bytes}B`;
+}
+
+/**
+ * A phone on a flaky network retries. The id is remembered for ten minutes and the repeat reports
+ * what the first attempt did, so a lost response cannot become a second prompt. The ledger is scoped
+ * to the grant and target, and a changed body under the same id is a conflict rather than a resend.
+ */
+export function rememberSend(
+  ledger: SendLedger,
+  requestId: string,
+  scope: string,
+  outcome: SendOutcome,
+  now: number,
+  options?: { readonly body: string; readonly previousBody: string },
+): { readonly replayed: boolean; readonly outcome?: SendOutcome; readonly conflict?: boolean } {
+  if (options && options.body !== options.previousBody) {
+    return { replayed: false, conflict: true };
+  }
+  const seen = ledger.get(requestId);
+  if (seen && seen.scope === scope && now - seen.at <= SEND_TTL_MS) {
+    return { replayed: true, outcome: seen.outcome };
+  }
+  ledger.set(requestId, { scope, at: now, outcome, body: options?.body ?? "" });
+  return { replayed: false, outcome };
+}
