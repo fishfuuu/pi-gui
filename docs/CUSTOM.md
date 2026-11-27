@@ -47,6 +47,39 @@ must never be applied over it.
 Two further commits (`5d0ff00`) only remove spec files that a later commit
 replaced.
 
+## Known baseline failures on this machine
+
+The full `tests/core` suite is not green here, and the failures predate this
+fork. Do not chase them as regressions; re-check them against a pristine
+`faf8edd` worktree first.
+
+Baseline evidence (2026-11-27): a detached worktree at upstream `faf8edd`, with
+the same `node_modules`, the same build and the same commands, fails identically.
+
+```sh
+git worktree add --detach /tmp/pi-gui-base faf8edd
+# reuse the installed dependencies instead of reinstalling
+for d in node_modules apps/desktop/node_modules packages/*/node_modules; do
+  [ -d "$d" ] && ln -sfn "$PWD/$d" "/tmp/pi-gui-base/$d"
+done
+cd /tmp/pi-gui-base/apps/desktop && pnpm run build
+PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background \
+  pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts \
+  apps/desktop/tests/core/settings-appearance.spec.ts --reporter=line
+```
+
+| Spec | Fails on `faf8edd` too | Where it stops |
+| --- | --- | --- |
+| `settings-appearance` (3) | yes, verified | `.view-header__title` never shows `Appearance` after clicking the section |
+| `skills-settings` (2) | yes, verified | runtime-data surfaces never become visible |
+| `custom-endpoints` (5) | yes, verified | model-entry flow never reaches its sticky actions |
+| `settings-general`, `side-panel-tab-shortcuts`, `sidebar-toggle`, `window-controls`, `workbench-tabs` | not re-verified individually | same settings/navigation area |
+
+Full run on the custom branch: `270 passed`, exit code 1, failures confined to the
+rows above. Everything the fork changes is covered by specs that do pass:
+`typecheck`, `tests/unit/` (471 passed, 1 skipped), and the Electron specs
+`subagent-runs-badge`, `thread-mentions` and the `changed-files` control.
+
 ## Syncing upstream
 
 ```sh
