@@ -16,6 +16,8 @@ import {
  * credential; the audit log records what happened without recording what was said.
  */
 export interface MobileAccessDeps {
+  /** Preferred loopback port, so `tailscale serve` can point at a stable address. */
+  readonly port?: number;
   /** Where the token hash and the audit log live. */
   readonly configDir: string;
   /** `tailscale serve status --json`, or a rejection when the CLI is unavailable. */
@@ -147,7 +149,12 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
       },
     };
 
-    server = await startMobileServer({ app, now });
+    // A stable port means the phone's URL does not change every time access is re-enabled; if it is
+    // taken, fall back to an ephemeral one rather than refusing to start.
+    const preferred = deps.port ?? 47615;
+    server = await startMobileServer({ app, port: preferred, now }).catch(() =>
+      startMobileServer({ app, port: 0, now }),
+    );
     unsubscribe = deps.subscribe(() => server?.refresh());
     return currentStatus();
   }

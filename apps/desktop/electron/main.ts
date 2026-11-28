@@ -1094,6 +1094,7 @@ app
     // The phone surface exists only while the owner keeps it open, and it is bound to this window's
     // selection: every request re-reads that selection rather than trusting the phone.
     mobileAccess = createMobileAccess({
+      port: 47615,
       configDir: configuredUserDataDir,
       serveStatus: async () => {
         // A fixture may provide the status so the phone surface is testable without a tailnet.
