@@ -7,6 +7,7 @@ import {
   pairingCodeValid,
   parseServeStatus,
   projectSnapshot,
+  toMobileRows,
   rememberSend,
   type MobileRow,
   type SendLedger,
@@ -164,5 +165,46 @@ test.describe("audit and send ledger", () => {
         previousBody: "first",
       }).conflict,
     ).toBe(true);
+  });
+});
+
+test.describe("rows for the phone", () => {
+  test("prose survives, tool calls become categories without their text", () => {
+    const rows = toMobileRows([
+      { role: "user", content: [{ type: "text", text: "把 backend 的测试跑一遍" }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "先看失败面。" },
+          { type: "tool_use", name: "bash", text: "pytest -q backend -k secret" },
+        ],
+      },
+      { role: "assistant", content: [{ type: "tool_use", name: "read", text: "/Users/fishfu/.env" }] },
+      { role: "assistant", content: [{ type: "tool_use", name: "bg_delegate" }] },
+      { role: "assistant", content: [{ type: "tool_use", name: "mystery" }] },
+    ]);
+
+    expect(rows.map((row) => row.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "tool",
+      "tool",
+      "tool",
+    ]);
+    expect(rows.map((row) => row.position)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(rows.map((row) => row.category).filter(Boolean)).toEqual([
+      "command",
+      "read",
+      "delegate",
+      "other",
+    ]);
+    const text = JSON.stringify(rows);
+    expect(text).not.toContain("pytest");
+    expect(text).not.toContain("/Users/");
+  });
+
+  test("an empty message is not a row", () => {
+    expect(toMobileRows([{ role: "assistant", content: [{ type: "text", text: "   " }] }])).toEqual([]);
   });
 });

@@ -213,3 +213,60 @@ export function rememberSend(
   ledger.set(requestId, { scope, at: now, outcome, body: options?.body ?? "" });
   return { replayed: false, outcome };
 }
+
+/** The shape a transcript message is reduced to before it can become a phone row. */
+export interface RawMessage {
+  readonly role: string;
+  readonly content?: readonly { readonly type: string; readonly text?: string; readonly name?: string }[];
+}
+
+const TOOL_LABELS: Record<string, { category: NonNullable<MobileRow["category"]>; label: string }> = {
+  bash: { category: "command", label: "运行了命令" },
+  shell: { category: "command", label: "运行了命令" },
+  read: { category: "read", label: "读取了文件" },
+  write: { category: "write", label: "写入了文件" },
+  edit: { category: "write", label: "写入了文件" },
+  grep: { category: "search", label: "搜索了内容" },
+  glob: { category: "search", label: "搜索了文件" },
+  bg_delegate: { category: "delegate", label: "委派了子任务" },
+  fusion_investigate: { category: "delegate", label: "委派了子任务" },
+  fusion_research: { category: "delegate", label: "委派了子任务" },
+  fusion_reason: { category: "delegate", label: "委派了子任务" },
+  fusion_validate: { category: "delegate", label: "委派了子任务" },
+};
+
+/**
+ * The phone sees prose and categories, never tool input. A command line can name a path, a secret or
+ * an exploit; a fixed label per category carries the shape of the work without carrying the text.
+ */
+export function toMobileRows(messages: readonly RawMessage[]): readonly MobileRow[] {
+  const rows: MobileRow[] = [];
+  const push = (row: Omit<MobileRow, "position">) => {
+    rows.push({ ...row, position: rows.length + 1 });
+  };
+
+  for (const message of messages) {
+    const parts = message.content ?? [];
+    // An assistant message usually carries prose *and* tool calls, so both are projected from the
+    // same message rather than one replacing the other.
+    if (message.role === "user" || message.role === "assistant") {
+      const text = parts
+        .filter((part) => part.type === "text" && typeof part.text === "string")
+        .map((part) => part.text ?? "")
+        .join("")
+        .trim();
+      if (text.length > 0) push({ id: `m${rows.length + 1}`, role: message.role, text });
+    }
+    for (const part of parts) {
+      if (part.type !== "tool_use") continue;
+      const known = part.name ? TOOL_LABELS[part.name] : undefined;
+      push({
+        id: `t${rows.length + 1}`,
+        role: "tool",
+        category: known?.category ?? "other",
+        label: known?.label ?? "使用了工具",
+      });
+    }
+  }
+  return rows;
+}
