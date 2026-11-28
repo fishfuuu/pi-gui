@@ -1,6 +1,8 @@
 import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CodeBlock } from "./code-block";
+import { isFencedCodeBlock } from "./code-block-rules";
 import {
   remarkWorkspaceFileLines,
   workspaceFileLineFromAnchorProps,
@@ -15,8 +17,15 @@ function markdownComponents(
   return {
     code: ({ className, children }) => {
       const code = String(children).replace(/\n$/, "");
-      return <code className={className}>{code}</code>;
+      // A fenced block is what someone would want to copy whole; inline code is a word.
+      return isFencedCodeBlock(className, code) ? (
+        <CodeBlock className={className} text={code} />
+      ) : (
+        <code className={className}>{code}</code>
+      );
     },
+    // The block renders its own <pre>, so the default wrapper is dropped rather than nested.
+    pre: ({ children }) => <>{children}</>,
     a: ({ href, children, ...props }) => {
       const file = onOpenWorkspaceFileLine ? workspaceFileLineFromAnchorProps(props) : null;
       if (file && onOpenWorkspaceFileLine) {
