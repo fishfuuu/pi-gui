@@ -103,11 +103,17 @@ export function parseServeStatus(raw: string): { readonly funnel: boolean; reado
   }
   if (!parsed || typeof parsed !== "object") return { funnel: true, https: false };
   const status = parsed as Record<string, unknown>;
+  // Only "absent" or "an empty plain object" proves there is no funnel. Anything else — a rule, an
+  // array, a bare string, a shape this code does not understand — is treated as exposed, because
+  // guessing wrong here publishes an agent that can run commands.
   const funnelRules = status.AllowFunnel;
-  const funnel =
-    Boolean(funnelRules) &&
-    typeof funnelRules === "object" &&
-    Object.keys(funnelRules as Record<string, unknown>).length > 0;
+  const funnel = !(
+    funnelRules === undefined ||
+    funnelRules === null ||
+    (typeof funnelRules === "object" &&
+      !Array.isArray(funnelRules) &&
+      Object.keys(funnelRules as Record<string, unknown>).length === 0)
+  );
   const tcp = status.TCP;
   const https =
     Boolean(tcp) &&

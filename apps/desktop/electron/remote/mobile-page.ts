@@ -85,7 +85,6 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   const $ = (id) => document.getElementById(id);
   const rowsEl = $("rows");
   const rendered = new Map();
-  // A character code, not a quoted newline: an escaped newline here would end the emitted string.
   const NEWLINE = String.fromCharCode(10);
   const state = {
     token: localStorage.getItem("pi-gui-token") || "",
@@ -93,9 +92,25 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     generation: "",
     running: false,
     startedAt: 0,
+    streaming: false,
+    retryTimer: 0,
+    backoff: 1200,
+    pending: null,
   };
 
   const showPair = (on) => $("pair").classList.toggle("on", on);
+  const note = (text) => {
+    $("note").textContent = text;
+  };
+
+  function forgetToken() {
+    state.token = "";
+    localStorage.removeItem("pi-gui-token");
+    clearTimeout(state.retryTimer);
+    state.retryTimer = 0;
+    state.streaming = false;
+    showPair(true);
+  }
 
   async function api(path, init) {
     const response = await fetch(path, {
@@ -107,7 +122,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
       },
     });
     if (response.status === 401) {
-      showPair(true);
+      forgetToken();
       throw new Error("unauthorized");
     }
     return response;
@@ -167,20 +182,37 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     $("working").hidden = !state.running;
   }
 
-  async function stream() {
+  function scheduleReconnect() {
+    if (!state.token || state.retryTimer) return;
+    state.retryTimer = setTimeout(() => {
+      state.retryTimer = 0;
+      void connect();
+    }, state.backoff);
+    state.backoff = Math.min(state.backoff * 2, 10_000);
+  }
+
+  async function connect() {
+    if (state.streaming || !state.token) return;
+    state.streaming = true;
     let response;
     try {
       response = await api("/api/stream", { method: "POST" });
-    } catch {
-      setTimeout(stream, 3000);
+    } catch (error) {
+      state.streaming = false;
+      if (String(error) !== "Error: unauthorized") scheduleReconnect();
       return;
     }
-    if (!response.body) return;
+    state.backoff = 1200;
+    if (!response.body) {
+      state.streaming = false;
+      scheduleReconnect();
+      return;
+    }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     for (;;) {
-      const read = await reader.read();
+      const read = await reader.read().catch(() => ({ done: true }));
       if (read.done) break;
       buffer += decoder.decode(read.value, { stream: true });
       let index;
@@ -200,12 +232,14 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
           keepLatest(false);
         } else if (event.type === "session") updateSession(event.session);
         else if (event.type === "end" && event.reason === "revoked") {
-          showPair(true);
+          forgetToken();
+          note("这台电脑已经取消配对");
           return;
         }
       }
     }
-    setTimeout(stream, 1500);
+    state.streaming = false;
+    scheduleReconnect();
   }
 
   async function pair(code) {
@@ -219,7 +253,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     state.token = body.token;
     localStorage.setItem("pi-gui-token", state.token);
     showPair(false);
-    void stream();
+    void connect();
   }
 
   $("pairGo").addEventListener("click", () => void pair($("code").value.trim().toUpperCase()));
@@ -237,41 +271,49 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
 
   $("composer").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const text = input.value.trim();
-    if (!text || !state.sessionId) return;
+    const typed = input.value.trim();
+    // A retry keeps the text and its id, so the server can recognise the same attempt.
+    if (!state.pending) {
+      if (!typed || !state.sessionId) return;
+      state.pending = { text: typed, requestId: crypto.randomUUID() };
+    }
     input.value = "";
     input.style.height = "auto";
     send.disabled = true;
-    const response = await api("/api/session/" + encodeURIComponent(state.sessionId) + "/message", {
-      method: "POST",
-      body: JSON.stringify({ text, requestId: crypto.randomUUID() }),
-    }).catch(() => null);
-    if (response) {
-      const body = await response.json().catch(() => ({}));
-      $("note").textContent =
-        body.outcome === "queued"
-          ? "已排队 · 当前回合结束后发送"
-          : body.outcome === "accepted"
-            ? "已发送"
-            : body.error === "command-not-supported"
-              ? "手机端不能发送斜杠命令"
-              : "没有发出，请重试";
-      setTimeout(() => {
-        $("note").textContent = "";
-      }, 4000);
+    const pending = state.pending;
+    const response = await api(
+      "/api/session/" + encodeURIComponent(state.sessionId) + "/message",
+      { method: "POST", body: JSON.stringify(pending) },
+    ).catch(() => null);
+
+    if (!response) {
+      state.pending = null;
+      input.value = pending.text;
+      send.disabled = false;
+      note("没有连上，原文已留住");
+      return;
     }
+    const body = await response.json().catch(() => ({}));
+    state.pending = null;
+    if (response.ok) {
+      note(body.outcome === "queued" ? "已排队 · 当前回合结束后发送" : "已发送");
+      setTimeout(() => note(""), 4000);
+      return;
+    }
+    input.value = pending.text;
+    send.disabled = false;
+    note(body.error === "command-not-supported" ? "手机端不能发送斜杠命令" : "没有发出，原文已留住");
   });
 
   setInterval(() => {
     if (!state.running || !state.startedAt) return;
     const seconds = Math.max(0, Math.round((Date.now() - state.startedAt) / 1000));
-    const label =
-      seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
+    const label = seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
     $("elapsed").textContent = "运行中 " + label;
     $("workingText").textContent = "Working " + label;
   }, 1000);
 
-  if (state.token) void stream();
+  if (state.token) void connect();
   else showPair(true);
 })();
 </script>

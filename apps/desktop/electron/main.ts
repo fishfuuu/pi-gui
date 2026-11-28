@@ -46,8 +46,10 @@ const execFileAsync = promisify(execFile);
 
 /** Present only while the owner has opened the phone surface in a window. */
 let mobileAccess: MobileAccess | undefined;
+let auditLog: AuditLog | undefined;
 import type { MobileAccessAction } from "../contracts/ipc";
 import { createMobileAccess, type MobileAccess } from "./remote/mobile-access";
+import { createAuditLog, type AuditLog } from "./remote/mobile-audit";
 import {
   createOrchestrationRuntimeExtension,
   createOrchestrationRuntimeTools,
@@ -1131,7 +1133,11 @@ app
         ),
       subscribe: (listener) => store!.subscribe(() => listener()),
       writeFile: (file, data, mode) => writeFile(file, data, { mode }),
-      appendFile: (file, line) => appendFile(file, line),
+      appendFile: (file, line) => {
+        auditLog ??= createAuditLog(file);
+        auditLog.append(line);
+        return auditLog.flush();
+      },
       removeFile: (file) => rm(file, { force: true }),
     });
     mainFrameHandler(windowOwner)(

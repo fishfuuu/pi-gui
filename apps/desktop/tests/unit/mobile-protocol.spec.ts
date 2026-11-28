@@ -257,3 +257,14 @@ test.describe("the page that ships", () => {
     expect(() => new Function(script)).not.toThrow();
   });
 });
+
+test("only an absent or empty funnel rule proves there is no funnel", () => {
+  expect(parseServeStatus(JSON.stringify({ TCP: {} })).funnel).toBe(false);
+  expect(parseServeStatus(JSON.stringify({ AllowFunnel: {} })).funnel).toBe(false);
+  expect(parseServeStatus(JSON.stringify({ AllowFunnel: { "x.ts.net:443": true } })).funnel).toBe(true);
+  // Shapes this code does not model are refused rather than assumed harmless.
+  expect(parseServeStatus(JSON.stringify({ AllowFunnel: "yes" })).funnel).toBe(true);
+  expect(parseServeStatus(JSON.stringify({ AllowFunnel: [] })).funnel).toBe(true);
+  expect(parseServeStatus(JSON.stringify({ AllowFunnel: 1 })).funnel).toBe(true);
+  expect(parseServeStatus("not json").funnel).toBe(true);
+});
