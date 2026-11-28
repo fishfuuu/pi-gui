@@ -95,3 +95,35 @@ conversation-timeline,composer-surface}.tsx`, `src/app/App.tsx`,
 rebase conflicts there, re-read the row above for that area before choosing a
 side: the intent is "less noise per turn, and a truthful count of live work", not
 "a different product".
+
+## Phone access (read-only, off by default)
+
+A phone can watch the thread that the desktop window it was paired from currently has
+selected, over a private Tailscale tailnet. It cannot send messages, run commands,
+change settings, open a terminal, see a diff, or follow you to another thread: the
+server has exactly three routes (`POST /api/pair`, `GET /api/bootstrap`,
+`POST /api/stream`), and nothing else has a handler.
+
+How it works: the badge in the composer row opens the surface; it binds to the window
+that asked for it, prints an eight character pairing code for five minutes, and closes
+with that window or with the app. The token is kept as a SHA-256 hash; the audit log
+(`~/Library/Application Support/pi-gui/mobile-audit.log`) records pairing and streams,
+never message text, and rotates at 1 MiB keeping three files.
+
+Enabling refuses when `tailscale serve status` reports any funnel rule (including
+shapes it does not understand), and refuses when the status cannot be read. The
+fixture used by tests is only honoured when `PI_APP_TEST_LANE` is set *and* the build
+is not packaged.
+
+Known limits, not fixed in this slice:
+
+- The private-Serve mapping itself is checked once, at enable time. Reconfiguring
+  `tailscale serve` afterwards is not noticed until the surface is closed and reopened.
+- The phone page retries with backoff but does not yet show a "disconnected" state, and
+  a stalled read has no deadline.
+- Audit rotation keeps modes of an existing file but does not repair a permissive file
+  it inherits.
+- The Electron end-to-end tests drive IPC and HTTP directly; they do not click the
+  desktop switch or run the phone script in a browser.
+- Sending is deliberately absent. It is planned as its own slice and must go through
+  the driver's atomic queue rather than a second path.
