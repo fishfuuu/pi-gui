@@ -242,8 +242,20 @@ export async function startMobileServer(input: {
         return;
       }
       const outcome = await begun.result;
-      app.audit(`${now()} loopback message ${target.sessionId} ${Buffer.byteLength(text)}B`);
-      respond(response, outcome.accepted ? 200 : 400, { ...outcome });
+      // Each refusal keeps its own meaning: a revoked grant is not a bad request, and a retry is
+      // not a new send.
+      const status = outcome.accepted
+        ? 200
+        : outcome.code === "revoked"
+          ? 401
+          : outcome.code === "stale-selection"
+            ? 409
+            : 502;
+      app.audit(
+        `${now()} loopback message ${target.sessionId} ${Buffer.byteLength(text)}B ` +
+          `${outcome.accepted ? outcome.outcome : (outcome.code ?? "failed")}${begun.kind === "replay" ? " replay" : ""}`,
+      );
+      respond(response, status, { ...outcome });
       return;
     }
 
