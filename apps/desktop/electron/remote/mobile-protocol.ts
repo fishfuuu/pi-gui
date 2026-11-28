@@ -23,6 +23,15 @@ export interface MobileSession {
   readonly runningSince?: string;
 }
 
+/**
+ * A cheap fingerprint of what the phone would render. Row count alone misses an edited assistant
+ * row, a status change or a rename, which is exactly what a watching phone needs to see.
+ */
+export function snapshotFingerprint(snapshot: MobileSnapshot): string {
+  const rows = snapshot.rows.map((row) => `${row.id}:${row.role}:${row.label ?? ""}:${row.text ?? ""}`);
+  return [snapshot.generation, snapshot.session.status, snapshot.session.title, rows.join("\u0001")].join("\u0002");
+}
+
 export interface MobileSnapshot {
   readonly generation: string;
   readonly session: MobileSession;

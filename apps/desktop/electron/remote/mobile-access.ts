@@ -22,10 +22,10 @@ export interface MobileAccessDeps {
   /** `tailscale serve status --json`, or a rejection when the CLI is unavailable. */
   readonly serveStatus: () => Promise<string>;
   /**
-   * Claimed once per enable: the window that turned access on owns it, so switching the frontmost
-   * window cannot widen what the phone may touch.
+   * Resolves the window that asked for access. The caller passes the IPC sender, so a change of focus
+   * while the CLI runs cannot hand the phone a different window's transcript.
    */
-  readonly claimWindow: () => {
+  readonly claimWindow: (owner: MobileOwnerWindow) => {
     readonly selection: () => { readonly workspaceId: string; readonly sessionId: string } | null;
     readonly onClosed: (listener: () => void) => () => void;
   } | null;
@@ -50,6 +50,9 @@ export interface MobileAccessDeps {
   readonly now?: () => number;
 }
 
+/** The IPC sender, opaque here: only the app knows how to turn it into a window. */
+export type MobileOwnerWindow = unknown;
+
 export interface MobileAccessStatus {
   readonly enabled: boolean;
   readonly port?: number;
@@ -58,7 +61,7 @@ export interface MobileAccessStatus {
 }
 
 export interface MobileAccess {
-  enable(): Promise<MobileAccessStatus>;
+  enable(owner: MobileOwnerWindow): Promise<MobileAccessStatus>;
   disable(): Promise<MobileAccessStatus>;
   status(): MobileAccessStatus;
   revoke(): Promise<MobileAccessStatus>;
@@ -121,16 +124,16 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     await listening?.close().catch(() => undefined);
   }
 
-  async function enable(): Promise<MobileAccessStatus> {
+  async function enable(owner: MobileOwnerWindow): Promise<MobileAccessStatus> {
     if (server) return currentStatus();
     if (enabling) return enabling;
-    enabling = open().finally(() => {
+    enabling = open(owner).finally(() => {
       enabling = null;
     });
     return enabling;
   }
 
-  async function open(): Promise<MobileAccessStatus> {
+  async function open(owner: MobileOwnerWindow): Promise<MobileAccessStatus> {
     // Allocated before the first await: a disable() that lands while the CLI is running must win.
     const mine = generation + 1;
     generation = mine;
@@ -145,7 +148,7 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     }
     if (status.funnel) throw new MobileAccessError("funnel-enabled");
 
-    const claimed = deps.claimWindow();
+    const claimed = deps.claimWindow(owner);
     if (!claimed || !claimed.selection()) {
       pairing = null;
       throw new MobileAccessError("no-selection");

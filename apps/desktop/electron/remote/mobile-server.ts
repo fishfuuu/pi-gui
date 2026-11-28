@@ -5,6 +5,7 @@ import {
   matchRoute,
   pairingCodeValid,
   projectSnapshot,
+  snapshotFingerprint,
   type MobileSnapshot,
 } from "./mobile-protocol";
 
@@ -58,7 +59,7 @@ interface StreamTarget {
 interface OpenStream {
   readonly response: ServerResponse;
   readonly target: StreamTarget;
-  sent: { rows: number; generation: string };
+  sent: string;
   heartbeat?: NodeJS.Timeout;
   closed: boolean;
 }
@@ -78,6 +79,9 @@ export async function startMobileServer(input: {
   const { app } = input;
   const now = input.now ?? Date.now;
   const streams = new Set<OpenStream>();
+  // Every socket is tracked so shutdown is bounded: a client that never finishes reading cannot keep
+  // the app alive waiting for it.
+  const sockets = new Set<import("node:net").Socket>();
   // The token does not exist until a phone proves it has the code: the server must not consume the
   // pairing code itself, or the only device that could ever pair would be the server.
   let token = "";
@@ -103,12 +107,18 @@ export async function startMobileServer(input: {
 
   function writeEvent(stream: OpenStream, event: unknown): boolean {
     if (stream.closed) return false;
-    // A phone that stops reading must not make the desktop buffer without limit.
     if (stream.response.writableLength > MAX_BACKLOG_BYTES) {
       stopStream(stream, "slow-client");
       return false;
     }
     stream.response.write(`${JSON.stringify(event)}\n`);
+    // Checked after the write too: one snapshot can exceed the budget by itself, and the socket is
+    // dropped rather than buffered.
+    if (stream.response.writableLength > MAX_BACKLOG_BYTES) {
+      stream.response.destroy();
+      stopStream(stream, "slow-client");
+      return false;
+    }
     return true;
   }
 
@@ -133,10 +143,9 @@ export async function startMobileServer(input: {
       stopStream(stream, "reconnect");
       return;
     }
-    const changed =
-      snapshot.rows.length !== stream.sent.rows || snapshot.generation !== stream.sent.generation;
-    if (!changed) return;
-    stream.sent = { rows: snapshot.rows.length, generation: snapshot.generation };
+    const fingerprint = snapshotFingerprint(snapshot);
+    if (fingerprint === stream.sent) return;
+    stream.sent = fingerprint;
     writeEvent(stream, { type: "snapshot", snapshot });
   }
 
@@ -203,7 +212,7 @@ export async function startMobileServer(input: {
     const stream: OpenStream = {
       response,
       target,
-      sent: { rows: snapshot.rows.length, generation: snapshot.generation },
+      sent: snapshotFingerprint(snapshot),
       closed: false,
     };
     streams.add(stream);
@@ -227,6 +236,11 @@ export async function startMobileServer(input: {
     }, HEARTBEAT_MS);
   }
 
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(input.port ?? 0, "127.0.0.1", () => {
@@ -244,7 +258,14 @@ export async function startMobileServer(input: {
     },
     close: async () => {
       for (const stream of [...streams]) stopStream(stream);
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      // Bounded: whatever has not drained after a short grace is destroyed, so quit cannot hang.
+      const grace = setTimeout(() => {
+        for (const socket of [...sockets]) socket.destroy();
+      }, 250);
+      await closed;
+      clearTimeout(grace);
+      for (const socket of [...sockets]) socket.destroy();
     },
     refresh: () => {
       for (const stream of [...streams]) offer(stream);

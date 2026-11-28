@@ -1100,14 +1100,17 @@ app
       configDir: configuredUserDataDir,
       serveStatus: async () => {
         // Only the test lane may inject a status: a packaged build always asks Tailscale itself.
-        const injected = process.env.PI_APP_TEST_LANE ? process.env.PI_APP_MOBILE_SERVE_STATUS : undefined;
+        const injected =
+          process.env.PI_APP_TEST_LANE && !app.isPackaged
+            ? process.env.PI_APP_MOBILE_SERVE_STATUS
+            : undefined;
         if (injected) return injected;
         const { stdout } = await execFileAsync("tailscale", ["serve", "status", "--json"]);
         return stdout;
       },
-      // Claimed once per enable: the window that turns access on owns it for its whole lifetime.
-      claimWindow: () => {
-        const owning = mainWindow;
+      // The window that asked owns the grant for its whole lifetime.
+      claimWindow: (sender) => {
+        const owning = BrowserWindow.fromWebContents(sender as Electron.WebContents);
         if (!owning || !windowOwner) return null;
         const owner = windowOwner;
         return {
@@ -1144,11 +1147,11 @@ app
         }
         throw new Error("unknown mobile access action");
       },
-      (action) => {
+      (action, request) => {
         const access = mobileAccess;
         if (!access) throw new Error("mobile access is unavailable");
         return action === "enable"
-          ? access.enable()
+          ? access.enable(request.contents)
           : action === "disable"
             ? access.disable()
             : action === "revoke"

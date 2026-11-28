@@ -152,8 +152,17 @@ test("revoking the token closes an open stream", async () => {
 
     valid = false;
     server.revoke();
-    const closed = await reader?.read();
-    expect(closed?.done).toBe(true);
+    // The stream announces the revocation, then ends; the test reads to EOF rather than assuming
+    // the first chunk after revoke is the last one.
+    let tail = "";
+    for (let index = 0; index < 5; index += 1) {
+      const read = await reader?.read();
+      if (!read || read.done) break;
+      tail += new TextDecoder().decode(read.value);
+      if (tail.includes("revoked")) break;
+    }
+    expect(tail).toContain('"reason":"revoked"');
+    expect((await reader?.read())?.done).toBe(true);
   } finally {
     await server.close();
   }
