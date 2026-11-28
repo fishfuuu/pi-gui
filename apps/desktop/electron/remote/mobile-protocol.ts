@@ -52,7 +52,7 @@ export interface SendOutcome {
 export type SendLedger = Map<string, SendLedgerEntry>;
 
 export interface RouteMatch {
-  readonly name: "pair" | "bootstrap" | "stream";
+  readonly name: "pair" | "bootstrap" | "stream" | "message";
   readonly params: { readonly sessionId?: string };
 }
 
@@ -98,6 +98,10 @@ export function matchRoute(method: string, path: string): RouteMatch | null {
   if (upper === "POST" && path === "/api/pair") return { name: "pair", params: {} };
   if (upper === "GET" && path === "/api/bootstrap") return { name: "bootstrap", params: {} };
   if (upper === "POST" && path === "/api/stream") return { name: "stream", params: {} };
+  const message = /^\/api\/session\/([^/]+)\/message$/.exec(path);
+  if (upper === "POST" && message?.[1] && SESSION_ID.test(message[1])) {
+    return { name: "message", params: { sessionId: message[1] } };
+  }
   return null;
 }
 

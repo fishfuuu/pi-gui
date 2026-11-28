@@ -6,6 +6,9 @@ import {
   pairingCodeValid,
   projectSnapshot,
   snapshotFingerprint,
+  beginSend,
+  type SendOutcome,
+  type SendLedger,
   type MobileSnapshot,
 } from "./mobile-protocol";
 
@@ -31,6 +34,12 @@ export interface MobileAppPort {
   } | null;
   /** Snapshot for a target, or null when that target is no longer readable. */
   snapshot(target: { readonly workspaceId: string; readonly sessionId: string }): MobileSnapshot | null;
+  /** Text only; the caller has already deduplicated it and re-checked the target. */
+  send(input: {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly text: string;
+  }): Promise<SendOutcome>;
   /** Transcript changes for the current target, as they happen. */
   subscribe(listener: () => void): () => void;
   audit(line: string): void;
@@ -82,6 +91,7 @@ export async function startMobileServer(input: {
   // Every socket is tracked so shutdown is bounded: a client that never finishes reading cannot keep
   // the app alive waiting for it.
   const sockets = new Set<import("node:net").Socket>();
+  const ledger: SendLedger = new Map();
   // The token does not exist until a phone proves it has the code: the server must not consume the
   // pairing code itself, or the only device that could ever pair would be the server.
   let token = "";
@@ -186,6 +196,50 @@ export async function startMobileServer(input: {
     if (route.name === "bootstrap") {
       const target = app.bootstrap();
       respond(response, target ? 200 : 409, target ? { ...target } : { error: "no-selection" });
+      return;
+    }
+
+    if (route.name === "message") {
+      const target = app.bootstrap();
+      if (!target || target.sessionId !== route.params.sessionId) {
+        respond(response, 409, { error: "stale-selection" });
+        return;
+      }
+      const body = await readJson(request);
+      const text = typeof body?.text === "string" ? body.text : "";
+      const requestId = typeof body?.requestId === "string" ? body.requestId : "";
+      if (text.trim().length === 0 || requestId.length === 0) {
+        respond(response, 400, { error: "bad-request" });
+        return;
+      }
+      if (text.trimStart().startsWith("/")) {
+        // The phone cannot drive extension commands; sending one as text would be a surprise.
+        respond(response, 400, { error: "command-not-supported" });
+        return;
+      }
+      // Re-read after the body: the owner may have switched threads while it arrived.
+      const current = app.bootstrap();
+      if (!current || current.sessionId !== target.sessionId) {
+        respond(response, 409, { error: "stale-selection" });
+        return;
+      }
+      const begun = beginSend(ledger, {
+        requestId,
+        scope: `${target.workspaceId}:${target.sessionId}`,
+        body: text,
+        now: now(),
+        run: () =>
+          app.send({ ...target, text }).catch(
+            (): SendOutcome => ({ accepted: false, outcome: "failed", code: "send-failed" }),
+          ),
+      });
+      if (begun.kind === "conflict") {
+        respond(response, 409, { error: "request-id-reused" });
+        return;
+      }
+      const outcome = await begun.result;
+      app.audit(`${now()} loopback message ${target.sessionId} ${Buffer.byteLength(text)}B`);
+      respond(response, outcome.accepted ? 200 : 400, { ...outcome });
       return;
     }
 

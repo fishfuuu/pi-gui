@@ -1132,6 +1132,11 @@ app
           },
         };
       },
+      send: (input) =>
+        store!.mobileSendMessage(
+          { workspaceId: input.workspaceId, sessionId: input.sessionId },
+          input.text,
+        ),
       snapshot: (target) => store!.mobileSnapshot(target),
       subscribe: (listener) => store!.subscribe(() => listener()),
       writeFile: (file, data, mode) => writeFile(file, data, { mode }),

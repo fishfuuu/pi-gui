@@ -267,7 +267,27 @@ export async function sendTextOnlyMessage(
     await store.driver.appendQueuedMessage(sessionRef, asSession);
     return "queued";
   }
-  await store.driver.sendUserMessage(sessionRef, { text });
+  // The same optimistic row the composer shows, so the message is visible immediately rather than
+  // waiting for the agent to echo it back.
+  const key = sessionKey(sessionRef);
+  const optimisticMessageId = appendUserMessage(
+    store.conversationState.transcriptCache,
+    sessionRef,
+    text,
+    [],
+  );
+  store.publishSelectedTranscriptFor(sessionRef);
+  try {
+    await store.driver.sendUserMessage(sessionRef, { text });
+  } catch (error) {
+    const transcript = store.conversationState.transcriptCache.get(key) ?? [];
+    store.conversationState.transcriptCache.set(
+      key,
+      transcript.filter((message) => message.id !== optimisticMessageId),
+    );
+    store.publishSelectedTranscriptFor(sessionRef);
+    throw error;
+  }
   return "accepted";
 }
 

@@ -40,7 +40,7 @@ test("the phone surface opens, pairs, reads the thread and ends when the owner s
     expect(target.sessionId).toBeTruthy();
 
     // Read-only: there is no route that could change anything.
-    for (const path of ["/api/session/x/message", "/api/stop", "/api/settings"]) {
+    for (const path of ["/api/stop", "/api/settings", "/api/terminal"]) {
       const response = await fetch(`${base}${path}`, { method: "POST", headers: auth, body: "{}" });
       expect(response.status, path).toBe(404);
     }
@@ -94,3 +94,54 @@ test("a funnel rule keeps the phone surface closed", async () => {
 });
 
 
+
+test("a phone send lands once and reaches the desktop", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("phone-send");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+    envOverrides: { PI_APP_MOBILE_SERVE_STATUS: SERVE_ONLY },
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Phone send");
+    const enabled = await window.evaluate(() => window.piApp.mobileAccess("enable"));
+    const base = `http://127.0.0.1:${enabled.port}`;
+    const paired = await fetch(`${base}/api/pair`, {
+      method: "POST",
+      body: JSON.stringify({ code: enabled.code }),
+    });
+    const { token } = (await paired.json()) as { token: string };
+    const target = (await (
+      await fetch(`${base}/api/bootstrap`, { headers: { authorization: `Bearer ${token}` } })
+    ).json()) as { sessionId: string };
+
+    const send = (text: string, requestId: string) =>
+      fetch(`${base}/api/session/${target.sessionId}/message`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ text, requestId }),
+      });
+
+    // One attempt, retried with the same id: the thread must hold one copy, not two.
+    const responses = await Promise.all([send("手机发来的消息", "dup-1"), send("手机发来的消息", "dup-1")]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    await expect(window.getByText("手机发来的消息").first()).toBeVisible({ timeout: 25_000 });
+    const seen = await window.getByText("手机发来的消息").count();
+    console.log("PHONE_SEND_ROWS=" + seen);
+    expect(seen).toBe(1);
+
+    // A different body under the same id is a conflict, not a silent replay.
+    expect((await send("换了一句话", "dup-1")).status).toBe(409);
+
+    // Slash commands never reach the extension layer.
+    const slash = await send("/compact", "slash-1");
+    expect(slash.status).toBe(400);
+    expect(await slash.json()).toMatchObject({ error: "command-not-supported" });
+  } finally {
+    await harness.close();
+  }
+});

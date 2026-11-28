@@ -54,7 +54,8 @@ test("no route can change a thread, a setting or a run", async () => {
   const { server, base, token } = await open(app);
   try {
     const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-    for (const path of ["/api/session/s1/message", "/api/stop", "/api/settings", "/api/terminal"]) {
+    // Sending exists now; everything that would change a setting, a run or a file still does not.
+    for (const path of ["/api/stop", "/api/settings", "/api/terminal", "/api/session/s1/delete"]) {
       const response = await fetch(`${base}${path}`, { method: "POST", headers: auth, body: "{}" });
       expect(response.status, path).toBe(404);
     }

@@ -5,6 +5,7 @@ import {
   parseServeStatus,
   projectSnapshot,
   type MobileSnapshot,
+  type SendOutcome,
 } from "./mobile-protocol";
 
 /**
@@ -30,6 +31,12 @@ export interface MobileAccessDeps {
     readonly onClosed: (listener: () => void) => () => void;
   } | null;
   /** Session metadata and projected rows; the access layer adds the generation it owns. */
+  /** Sends text for the bound session; the access layer has already re-checked it. */
+  readonly send: (input: {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly text: string;
+  }) => Promise<SendOutcome>;
   readonly snapshot: (target: {
     readonly workspaceId: string;
     readonly sessionId: string;
@@ -201,6 +208,15 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
           ...(facts.session.runningSince ? { runningSince: facts.session.runningSince } : {}),
           rows: facts.rows,
         });
+      },
+      send: async (input) => {
+        // Refused rather than redirected: a revoked or switched grant must not deliver anything.
+        if (generation !== mine) return { accepted: false, outcome: "failed", code: "revoked" };
+        const still = claimed.selection();
+        if (!still || still.sessionId !== input.sessionId) {
+          return { accepted: false, outcome: "failed", code: "stale-selection" };
+        }
+        return deps.send(input);
       },
       subscribe: (listener) => deps.subscribe(listener),
       audit: (line) => {

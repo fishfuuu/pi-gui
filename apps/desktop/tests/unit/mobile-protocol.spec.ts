@@ -40,7 +40,7 @@ test.describe("routes and exposure", () => {
     expect(matchRoute("POST", "/api/pair")?.name).toBe("pair");
     expect(matchRoute("GET", "/api/bootstrap")?.name).toBe("bootstrap");
     expect(matchRoute("POST", "/api/stream")?.name).toBe("stream");
-    expect(matchRoute("POST", "/api/session/abc/message")).toBeNull();
+    expect(matchRoute("POST", "/api/session/abc/message")?.name).toBe("message");
     for (const [method, path] of [
       ["POST", "/api/session/abc/stop"],
       ["GET", "/api/tasks"],
