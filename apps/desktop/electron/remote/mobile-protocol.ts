@@ -40,13 +40,6 @@ export interface SendOutcome {
   readonly code?: string;
 }
 
-export interface SendLedgerEntry {
-  readonly scope: string;
-  readonly at: number;
-  readonly outcome: SendOutcome;
-  readonly body: string;
-}
-
 export type SendLedger = Map<string, SendLedgerEntry>;
 
 export interface RouteMatch {
@@ -198,23 +191,49 @@ export function auditLine(input: {
  * what the first attempt did, so a lost response cannot become a second prompt. The ledger is scoped
  * to the grant and target, and a changed body under the same id is a conflict rather than a resend.
  */
-export function rememberSend(
+export interface SendLedgerEntry {
+  readonly scope: string;
+  readonly body: string;
+  readonly at: number;
+  /** The attempt itself, so a retry that arrives mid-flight waits for the real answer. */
+  readonly result: Promise<SendOutcome>;
+}
+
+export const MAX_LEDGER_ENTRIES = 100;
+
+/**
+ * Registers an attempt before it runs, so retries and concurrent submissions converge on one send
+ * and one answer. A different body under the same id is a conflict rather than a silent replay.
+ */
+export function beginSend(
   ledger: SendLedger,
-  requestId: string,
-  scope: string,
-  outcome: SendOutcome,
-  now: number,
-  options?: { readonly body: string; readonly previousBody: string },
-): { readonly replayed: boolean; readonly outcome?: SendOutcome; readonly conflict?: boolean } {
-  if (options && options.body !== options.previousBody) {
-    return { replayed: false, conflict: true };
+  input: {
+    readonly requestId: string;
+    readonly scope: string;
+    readonly body: string;
+    readonly now: number;
+    readonly run: () => Promise<SendOutcome>;
+  },
+): { readonly kind: "conflict" } | { readonly kind: "replay" | "fresh"; readonly result: Promise<SendOutcome> } {
+  for (const [key, entry] of ledger) {
+    if (input.now - entry.at > SEND_TTL_MS) ledger.delete(key);
   }
-  const seen = ledger.get(requestId);
-  if (seen && seen.scope === scope && now - seen.at <= SEND_TTL_MS) {
-    return { replayed: true, outcome: seen.outcome };
+  const key = `${input.scope}:${input.requestId}`;
+  const seen = ledger.get(key);
+  if (seen) {
+    if (seen.body !== input.body) return { kind: "conflict" };
+    return { kind: "replay", result: seen.result };
   }
-  ledger.set(requestId, { scope, at: now, outcome, body: options?.body ?? "" });
-  return { replayed: false, outcome };
+
+  // Bounded: the oldest entry leaves rather than growing the map without limit.
+  while (ledger.size >= MAX_LEDGER_ENTRIES) {
+    const oldest = [...ledger.entries()].sort((left, right) => left[1].at - right[1].at)[0];
+    if (!oldest) break;
+    ledger.delete(oldest[0]);
+  }
+  const result = input.run();
+  ledger.set(key, { scope: input.scope, body: input.body, at: input.now, result });
+  return { kind: "fresh", result };
 }
 
 /**

@@ -5,7 +5,7 @@ import {
   matchRoute,
   pairingCodeValid,
   projectSnapshot,
-  rememberSend,
+  beginSend,
   type MobileRow,
   type MobileSnapshot,
   type SendLedger,
@@ -153,19 +153,22 @@ export async function startMobileServer(input: {
       respond(response, 400, { error: "command-not-supported" });
       return;
     }
-    const scope = `${target.workspaceId}:${target.sessionId}`;
-    const replay = rememberSend(ledger, requestId, scope, {
-      accepted: true,
-      outcome: "accepted",
-    }, now());
-    if (replay.replayed) {
-      respond(response, 200, replay.outcome ?? {});
+    const begun = beginSend(ledger, {
+      requestId,
+      scope: `${target.workspaceId}:${target.sessionId}`,
+      body: text,
+      now: now(),
+      run: () =>
+        app
+          .send({ ...target, text })
+          .catch((): SendOutcome => ({ accepted: false, outcome: "failed", code: "send-failed" })),
+    });
+    if (begun.kind === "conflict") {
+      respond(response, 409, { error: "request-id-reused" });
       return;
     }
-    const outcome = await app.send({ ...target, text }).catch(
-      (): SendOutcome => ({ accepted: false, outcome: "failed", code: "send-failed" }),
-    );
-    ledger.set(requestId, { scope, at: now(), outcome, body: text });
+    // A retry waits for the first attempt's real answer instead of being told "accepted" early.
+    const outcome = await begun.result;
     app.audit(`${now()} loopback message ${target.sessionId} ${Buffer.byteLength(text)}B`);
     respond(response, outcome.accepted ? 200 : 400, { ...outcome });
   }

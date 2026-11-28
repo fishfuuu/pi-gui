@@ -9,7 +9,8 @@ import {
   parseServeStatus,
   projectSnapshot,
   toMobileRows,
-  rememberSend,
+  beginSend,
+  MAX_LEDGER_ENTRIES,
   type MobileRow,
   type SendLedger,
 } from "../../electron/remote/mobile-protocol";
@@ -148,27 +149,60 @@ test.describe("audit and send ledger", () => {
   });
 
   const entry = { accepted: true as const, outcome: "queued" as const };
+  const runOf = (outcome = entry) => () => Promise.resolve(outcome);
 
-  test("the same request id returns the first outcome, a new one sends again", () => {
+  test("a retry waits for the first attempt and keeps its answer", async () => {
     const ledger: SendLedger = new Map();
-    expect(rememberSend(ledger, "req-1", "w1:s1", entry, ISSUED)).toEqual({
-      replayed: false,
-      outcome: entry,
+    const first = beginSend(ledger, {
+      requestId: "req-1",
+      scope: "w1:s1",
+      body: "跑测试",
+      now: ISSUED,
+      run: runOf(),
     });
-    expect(rememberSend(ledger, "req-1", "w1:s1", entry, ISSUED + 1_000).replayed).toBe(true);
-    expect(rememberSend(ledger, "req-1", "w1:s2", entry, ISSUED + 1_000).replayed).toBe(false);
+    const second = beginSend(ledger, {
+      requestId: "req-1",
+      scope: "w1:s1",
+      body: "跑测试",
+      now: ISSUED + 1_000,
+      run: runOf({ accepted: false, outcome: "failed" }),
+    });
+    expect(first.kind).toBe("fresh");
+    expect(second.kind).toBe("replay");
+    expect(await first.result).toEqual(entry);
+    expect(await second.result).toEqual(entry);
   });
 
-  test("an expired id sends again, and a changed body is refused", () => {
+  test("the same id with different text is a conflict, and an expired id sends again", () => {
     const ledger: SendLedger = new Map();
-    rememberSend(ledger, "req-2", "w1:s1", entry, ISSUED);
-    expect(rememberSend(ledger, "req-2", "w1:s1", entry, ISSUED + 11 * 60_000).replayed).toBe(false);
+    beginSend(ledger, { requestId: "req-2", scope: "w1:s1", body: "a", now: ISSUED, run: runOf() });
     expect(
-      rememberSend(ledger, "req-3", "w1:s1", entry, ISSUED, {
-        body: "other",
-        previousBody: "first",
-      }).conflict,
-    ).toBe(true);
+      beginSend(ledger, { requestId: "req-2", scope: "w1:s1", body: "b", now: ISSUED + 1, run: runOf() })
+        .kind,
+    ).toBe("conflict");
+    expect(
+      beginSend(ledger, {
+        requestId: "req-2",
+        scope: "w1:s1",
+        body: "a",
+        now: ISSUED + 11 * 60_000,
+        run: runOf(),
+      }).kind,
+    ).toBe("fresh");
+  });
+
+  test("the ledger stays bounded", () => {
+    const ledger: SendLedger = new Map();
+    for (let index = 0; index <= MAX_LEDGER_ENTRIES; index += 1) {
+      beginSend(ledger, {
+        requestId: `req-${index}`,
+        scope: "w1:s1",
+        body: "x",
+        now: ISSUED + index,
+        run: runOf(),
+      });
+    }
+    expect(ledger.size).toBe(MAX_LEDGER_ENTRIES);
   });
 });
 
