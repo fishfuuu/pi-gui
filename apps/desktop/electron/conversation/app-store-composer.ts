@@ -637,9 +637,17 @@ async function submitComposerToSession(
       store.recordUserMessageRecency(sessionRef);
       // Hand the message to the driver before any await: the session may settle meanwhile, and
       // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
-      const appended = nextSessionQueuedMessages[nextSessionQueuedMessages.length - 1];
-      if (!appended) throw new Error("queued message was not built");
-      await store.driver.appendQueuedMessage(sessionRef, appended);
+      const queued = toSessionQueuedMessages([nextMessage])[0];
+      if (!queued) throw new Error("queued message was not built");
+      if (editingState) {
+        // Editing one entry must replace that entry: appending the table's tail would send a second
+        // copy of whatever happens to be last.
+        await store.driver.mutateQueuedMessages(sessionRef, (current) =>
+          current.map((message) => (message.id === editingState.messageId ? queued : message)),
+        );
+      } else {
+        await store.driver.appendQueuedMessage(sessionRef, queued);
+      }
       await store.persistComposerAttachments(key, []);
       return store.refreshState({
         clearLastError: true,
