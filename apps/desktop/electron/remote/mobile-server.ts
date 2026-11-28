@@ -136,6 +136,12 @@ export async function startMobileServer(input: {
       return;
     }
     const body = await readJson(request);
+    // Re-read after the body arrived: the owner may have switched threads while it was in flight.
+    const current = app.bootstrap();
+    if (!current || current.sessionId !== target.sessionId) {
+      respond(response, 409, { error: "stale-selection" });
+      return;
+    }
     const text = typeof body?.text === "string" ? body.text : "";
     const requestId = typeof body?.requestId === "string" ? body.requestId : "";
     if (text.trim().length === 0 || requestId.length === 0) {
@@ -181,6 +187,12 @@ export async function startMobileServer(input: {
     const heartbeat = setInterval(() => {
       if (!app.tokenValid(token)) {
         stop("revoked");
+        return;
+      }
+      // A stream belongs to the thread it started on; a switch ends it and the page re-subscribes.
+      const current = app.bootstrap();
+      if (!current || current.sessionId !== target.sessionId) {
+        stop("reconnect");
         return;
       }
       const next = app.snapshot(target);

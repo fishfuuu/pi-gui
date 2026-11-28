@@ -1,5 +1,5 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
-import { toMobileRows, type MobileRow, type RawMessage } from "../remote/mobile-protocol";
+import { toMobileRows, type MobileRow } from "../remote/mobile-protocol";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
@@ -1178,7 +1178,7 @@ export class DesktopAppStore {
         status: session.status,
         ...(session.runningSince ? { runningSince: session.runningSince } : {}),
       },
-      rows: toMobileRows(messages as unknown as RawMessage[]),
+      rows: toMobileRows(messages),
     };
   }
 
@@ -1186,13 +1186,15 @@ export class DesktopAppStore {
   async mobileSendMessage(
     target: { readonly workspaceId: string; readonly sessionId: string },
     text: string,
-  ): Promise<void> {
-    await this.conversationOwner.sendMessageToSession(
-      { workspaceId: target.workspaceId, sessionId: target.sessionId },
-      text,
-      [],
-      { keepComposerDraft: true },
-    );
+  ): Promise<{ readonly accepted: boolean; readonly outcome: "accepted" | "queued"; readonly code?: string }> {
+    const sessionRef = { workspaceId: target.workspaceId, sessionId: target.sessionId };
+    const running = this.sessionFromState(sessionRef)?.status === "running";
+    await this.conversationOwner.sendMessageToSession(sessionRef, text, [], {
+      keepComposerDraft: true,
+      ...(running ? { deliverAs: "followUp" as const } : {}),
+    });
+    // Reported only after the driver accepted it, so "queued" is a fact rather than an intention.
+    return { accepted: true, outcome: running ? "queued" : "accepted" };
   }
 
   async submitComposer(

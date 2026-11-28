@@ -22,8 +22,14 @@ export interface MobileAccessDeps {
   readonly configDir: string;
   /** `tailscale serve status --json`, or a rejection when the CLI is unavailable. */
   readonly serveStatus: () => Promise<string>;
-  /** The owning window's current selection, or null when nothing is selected. */
-  readonly selection: () => { readonly workspaceId: string; readonly sessionId: string } | null;
+  /**
+   * Claimed once per enable: the window that turned access on owns it, so switching the frontmost
+   * window cannot widen what the phone may touch.
+   */
+  readonly claimWindow: () => {
+    readonly selection: () => { readonly workspaceId: string; readonly sessionId: string } | null;
+    readonly onClosed: (listener: () => void) => () => void;
+  } | null;
   /** Session metadata and projected rows; the access layer adds the generation it owns. */
   readonly snapshot: (target: {
     readonly workspaceId: string;
@@ -82,8 +88,12 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
   const now = deps.now ?? Date.now;
   let server: MobileServer | null = null;
   let pairing: { code: string; issuedAt: number } | null = null;
+  let token: string | null = null;
   let unsubscribe: (() => void) | null = null;
+  let releaseWindow: (() => void) | null = null;
   let generation = 0;
+  let enabling: Promise<MobileAccessStatus> | null = null;
+  let closed = false;
 
   const tokenPath = `${deps.configDir}/${TOKEN_FILE}`;
   const auditPath = `${deps.configDir}/${AUDIT_FILE}`;
@@ -98,9 +108,33 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     };
   }
 
+  /**
+   * The only way access ends. The credential is dropped before anything is awaited, so a request that
+   * is already queued cannot slip through while the listener is being closed.
+   */
+  async function teardown(): Promise<void> {
+    generation += 1;
+    token = null;
+    pairing = null;
+    const listening = server;
+    server = null;
+    unsubscribe?.();
+    unsubscribe = null;
+    releaseWindow?.();
+    releaseWindow = null;
+    await listening?.close().catch(() => undefined);
+  }
+
   async function enable(): Promise<MobileAccessStatus> {
     if (server) return currentStatus();
+    if (enabling) return enabling;
+    enabling = open().finally(() => {
+      enabling = null;
+    });
+    return enabling;
+  }
 
+  async function open(): Promise<MobileAccessStatus> {
     // Funnel and serve can share a hostname, and a status we cannot read proves nothing, so both
     // cases refuse rather than expose an agent that can run commands to the open internet.
     let status: { funnel: boolean; https: boolean };
@@ -110,30 +144,38 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
       throw new MobileAccessError("serve-unavailable");
     }
     if (status.funnel) throw new MobileAccessError("funnel-enabled");
-    if (!deps.selection()) throw new MobileAccessError("no-selection");
 
-    generation += 1;
+    const claimed = deps.claimWindow();
+    if (!claimed || !claimed.selection()) throw new MobileAccessError("no-selection");
+
+    const mine = generation + 1;
+    generation = mine;
     pairing = { code: randomCode(), issuedAt: now() };
+    releaseWindow = claimed.onClosed(() => {
+      void teardown();
+    });
 
     const app: MobileAppPort = {
-      pairingCode: () => (pairing ? { ...pairing } : null),
+      pairingCode: () => (generation === mine && pairing ? { ...pairing } : null),
       redeemPairing: (code) => {
-        if (!pairing || pairing.code !== code) return null;
+        if (generation !== mine || !pairing || pairing.code !== code) return null;
         pairing = null;
-        const token = randomBytes(32).toString("hex");
-        void deps.writeFile(tokenPath, createHash("sha256").update(token).digest("hex"), 0o600);
-        return token;
+        const issued = randomBytes(32).toString("hex");
+        token = issued;
+        void deps.writeFile(tokenPath, createHash("sha256").update(issued).digest("hex"), 0o600);
+        return issued;
       },
-      tokenValid: () => server !== null,
+      tokenValid: (candidate) => generation === mine && token !== null && candidate === token,
       bootstrap: () => {
-        const target = deps.selection();
-        return target ? { ...target, generation: `g${generation}` } : null;
+        const target = claimed.selection();
+        return target ? { ...target, generation: `g${mine}` } : null;
       },
       snapshot: (target) => {
+        if (generation !== mine) return null;
         const facts = deps.snapshot(target);
         if (!facts) return null;
         return projectSnapshot({
-          generation: `g${generation}`,
+          generation: `g${mine}`,
           sessionId: facts.session.sessionId,
           sessionTitle: facts.session.title,
           workspaceName: facts.session.workspaceName,
@@ -142,7 +184,15 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
           rows: facts.rows,
         });
       },
-      send: (input) => deps.send(input),
+      send: async (input) => {
+        // Checked again here because the caller may have waited on a request body in between.
+        if (generation !== mine) return { accepted: false, outcome: "failed", code: "revoked" };
+        const still = claimed.selection();
+        if (!still || still.sessionId !== input.sessionId) {
+          return { accepted: false, outcome: "failed", code: "stale-selection" };
+        }
+        return deps.send(input);
+      },
       subscribe: (listener) => deps.subscribe(listener),
       audit: (line) => {
         void deps.appendFile(auditPath, `${line}\n`);
@@ -152,27 +202,29 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     // A stable port means the phone's URL does not change every time access is re-enabled; if it is
     // taken, fall back to an ephemeral one rather than refusing to start.
     const preferred = deps.port ?? 47615;
-    server = await startMobileServer({ app, port: preferred, now }).catch(() =>
+    const started = await startMobileServer({ app, port: preferred, now }).catch(() =>
       startMobileServer({ app, port: 0, now }),
     );
+    if (generation !== mine || closed) {
+      await started.close().catch(() => undefined);
+      throw new MobileAccessError("serve-unavailable");
+    }
+    server = started;
     unsubscribe = deps.subscribe(() => server?.refresh());
     return currentStatus();
   }
 
   async function disable(): Promise<MobileAccessStatus> {
-    if (!server) return { enabled: false };
-    unsubscribe?.();
-    unsubscribe = null;
-    pairing = null;
-    await server.close();
-    server = null;
+    await teardown();
     return { enabled: false };
   }
 
   async function revoke(): Promise<MobileAccessStatus> {
+    // Dropped synchronously: from here on the old token is worthless even if a request is in flight.
+    token = null;
+    pairing = null;
     server?.revoke();
     await deps.removeFile(tokenPath).catch(() => undefined);
-    pairing = null;
     return currentStatus();
   }
 
@@ -182,7 +234,9 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     status: currentStatus,
     revoke,
     close: async () => {
-      await disable();
+      closed = true;
+      await teardown();
+      await deps.removeFile(tokenPath).catch(() => undefined);
     },
   };
 }

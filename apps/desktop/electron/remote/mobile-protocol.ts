@@ -217,10 +217,16 @@ export function rememberSend(
   return { replayed: false, outcome };
 }
 
-/** The shape a transcript message is reduced to before it can become a phone row. */
-export interface RawMessage {
-  readonly role: string;
-  readonly content?: readonly { readonly type: string; readonly text?: string; readonly name?: string }[];
+/**
+ * What the phone is allowed to see of one transcript item. The cache stores `kind: "message"` with
+ * `text` and `kind: "tool"` with `toolName`; anything else (branch summaries, compaction notices,
+ * tool input, tool output) is not projected at all.
+ */
+export interface ProjectableTranscriptItem {
+  readonly kind: string;
+  readonly role?: string;
+  readonly text?: unknown;
+  readonly toolName?: unknown;
 }
 
 const TOOL_LABELS: Record<string, { category: NonNullable<MobileRow["category"]>; label: string }> = {
@@ -242,34 +248,28 @@ const TOOL_LABELS: Record<string, { category: NonNullable<MobileRow["category"]>
  * The phone sees prose and categories, never tool input. A command line can name a path, a secret or
  * an exploit; a fixed label per category carries the shape of the work without carrying the text.
  */
-export function toMobileRows(messages: readonly RawMessage[]): readonly MobileRow[] {
+export function toMobileRows(items: readonly ProjectableTranscriptItem[]): readonly MobileRow[] {
   const rows: MobileRow[] = [];
   const push = (row: Omit<MobileRow, "position">) => {
     rows.push({ ...row, position: rows.length + 1 });
   };
 
-  for (const message of messages) {
-    const parts = message.content ?? [];
-    // An assistant message usually carries prose *and* tool calls, so both are projected from the
-    // same message rather than one replacing the other.
-    if (message.role === "user" || message.role === "assistant") {
-      const text = parts
-        .filter((part) => part.type === "text" && typeof part.text === "string")
-        .map((part) => part.text ?? "")
-        .join("")
-        .trim();
-      if (text.length > 0) push({ id: `m${rows.length + 1}`, role: message.role, text });
-    }
-    for (const part of parts) {
-      if (part.type !== "tool_use") continue;
-      const known = part.name ? TOOL_LABELS[part.name] : undefined;
+  for (const item of items) {
+    if (item.kind === "tool") {
+      const known = typeof item.toolName === "string" ? TOOL_LABELS[item.toolName] : undefined;
       push({
         id: `t${rows.length + 1}`,
         role: "tool",
         category: known?.category ?? "other",
         label: known?.label ?? "使用了工具",
       });
+      continue;
     }
+    if (item.kind !== "message") continue;
+    if (item.role !== "user" && item.role !== "assistant") continue;
+    const text = typeof item.text === "string" ? item.text.trim() : "";
+    if (text.length === 0) continue;
+    push({ id: `m${rows.length + 1}`, role: item.role, text });
   }
   return rows;
 }

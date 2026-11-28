@@ -1103,21 +1103,32 @@ app
         const { stdout } = await execFileAsync("tailscale", ["serve", "status", "--json"]);
         return stdout;
       },
-      selection: () => {
-        if (!mainWindow || !windowOwner) return null;
-        const view = windowOwner.viewForWindow(mainWindow);
-        return view.selectedWorkspaceId && view.selectedSessionId
-          ? { workspaceId: view.selectedWorkspaceId, sessionId: view.selectedSessionId }
-          : null;
+      // Claimed once per enable: the window that turns access on owns it for its whole lifetime.
+      claimWindow: () => {
+        const owning = mainWindow;
+        if (!owning || !windowOwner) return null;
+        const owner = windowOwner;
+        return {
+          selection: () => {
+            if (owning.isDestroyed()) return null;
+            const view = owner.viewForWindow(owning);
+            return view.selectedWorkspaceId && view.selectedSessionId
+              ? { workspaceId: view.selectedWorkspaceId, sessionId: view.selectedSessionId }
+              : null;
+          },
+          onClosed: (listener) => {
+            const handler = () => listener();
+            owning.once("closed", handler);
+            return () => owning.removeListener("closed", handler);
+          },
+        };
       },
       snapshot: (target) => store!.mobileSnapshot(target),
-      send: async (input) => {
-        await store!.mobileSendMessage(
+      send: (input) =>
+        store!.mobileSendMessage(
           { workspaceId: input.workspaceId, sessionId: input.sessionId },
           input.text,
-        );
-        return { accepted: true, outcome: "accepted" };
-      },
+        ),
       subscribe: (listener) => store!.subscribe(() => listener()),
       writeFile: (file, data, mode) => writeFile(file, data, { mode }),
       appendFile: (file, line) => appendFile(file, line),

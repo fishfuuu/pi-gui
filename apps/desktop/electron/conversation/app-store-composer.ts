@@ -190,6 +190,7 @@ export interface ConversationOwner {
     options?: {
       readonly rollbackOptimisticMessageOnError?: boolean;
       readonly keepComposerDraft?: boolean;
+      readonly deliverAs?: "steer" | "followUp";
     },
   ): Promise<void>;
   deliverBackgroundInstruction(
@@ -808,6 +809,8 @@ async function sendMessageToSession(
     readonly rollbackOptimisticMessageOnError?: boolean;
     /** A phone message must not consume the draft the desktop is composing. */
     readonly keepComposerDraft?: boolean;
+    /** The driver refuses a bare send while streaming; a queued message must say how it queues. */
+    readonly deliverAs?: "steer" | "followUp";
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -837,6 +840,7 @@ async function sendMessageToSession(
     await store.driver.sendUserMessage(sessionRef, {
       text,
       attachments: toSessionAttachments(attachments),
+      ...(options.deliverAs ? { deliverAs: options.deliverAs } : {}),
     });
   } catch (error) {
     if (rollbackOptimisticMessageOnError) {

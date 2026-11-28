@@ -85,6 +85,8 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   const $ = (id) => document.getElementById(id);
   const rowsEl = $("rows");
   const rendered = new Map();
+  // A character code, not a quoted newline: an escaped newline here would end the emitted string.
+  const NEWLINE = String.fromCharCode(10);
   const state = {
     token: localStorage.getItem("pi-gui-token") || "",
     sessionId: "",
@@ -182,7 +184,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
       if (read.done) break;
       buffer += decoder.decode(read.value, { stream: true });
       let index;
-      while ((index = buffer.indexOf("\n")) >= 0) {
+      while ((index = buffer.indexOf(NEWLINE)) >= 0) {
         const line = buffer.slice(0, index).trim();
         buffer = buffer.slice(index + 1);
         if (!line) continue;

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { MOBILE_PAGE_HTML } from "../../electron/remote/mobile-page";
 import {
   applyTranscriptEvent,
   auditLine,
@@ -172,19 +173,14 @@ test.describe("audit and send ledger", () => {
 });
 
 test.describe("rows for the phone", () => {
-  test("prose survives, tool calls become categories without their text", () => {
+  test("prose survives and a tool becomes a fixed label", () => {
     const rows = toMobileRows([
-      { role: "user", content: [{ type: "text", text: "把 backend 的测试跑一遍" }] },
-      {
-        role: "assistant",
-        content: [
-          { type: "text", text: "先看失败面。" },
-          { type: "tool_use", name: "bash", text: "pytest -q backend -k secret" },
-        ],
-      },
-      { role: "assistant", content: [{ type: "tool_use", name: "read", text: "/Users/fishfu/.env" }] },
-      { role: "assistant", content: [{ type: "tool_use", name: "bg_delegate" }] },
-      { role: "assistant", content: [{ type: "tool_use", name: "mystery" }] },
+      { kind: "message", role: "user", text: "把 backend 的测试跑一遍" },
+      { kind: "message", role: "assistant", text: "先看失败面。" },
+      { kind: "tool", toolName: "bash" },
+      { kind: "tool", toolName: "read" },
+      { kind: "tool", toolName: "bg_delegate" },
+      { kind: "tool", toolName: "mystery" },
     ]);
 
     expect(rows.map((row) => row.role)).toEqual([
@@ -196,18 +192,34 @@ test.describe("rows for the phone", () => {
       "tool",
     ]);
     expect(rows.map((row) => row.position)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(rows.map((row) => row.category).filter(Boolean)).toEqual([
-      "command",
-      "read",
-      "delegate",
-      "other",
+    expect(rows.map((row) => row.label).filter(Boolean)).toEqual([
+      "运行了命令",
+      "读取了文件",
+      "委派了子任务",
+      "使用了工具",
     ]);
-    const text = JSON.stringify(rows);
-    expect(text).not.toContain("pytest");
-    expect(text).not.toContain("/Users/");
   });
 
-  test("an empty message is not a row", () => {
-    expect(toMobileRows([{ role: "assistant", content: [{ type: "text", text: "   " }] }])).toEqual([]);
+  test("tool input, tool output and summaries never become rows", () => {
+    const rows = toMobileRows([
+      { kind: "tool", toolName: "bash", text: "pytest -q backend -k secret" },
+      { kind: "message", role: "branchSummary", text: "分支摘要" },
+      { kind: "message", role: "compactionSummary", text: "压缩摘要" },
+      { kind: "message", role: "assistant", toolName: "read", text: "   " },
+    ]);
+
+    // The tool call itself is a row, but its command text is not: nothing carries it through.
+    expect(rows.map((row) => row.role)).toEqual(["tool"]);
+    expect(JSON.stringify(rows)).not.toContain("pytest");
+    expect(JSON.stringify(rows)).not.toContain("摘要");
+  });
+});
+
+test.describe("the page that ships", () => {
+  test("ships a script that parses once the template is evaluated", async () => {
+    const html = MOBILE_PAGE_HTML;
+    const script = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
+    // The template is evaluated here, so this checks the artifact rather than the source.
+    expect(() => new Function(script)).not.toThrow();
   });
 });

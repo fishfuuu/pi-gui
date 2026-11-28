@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createMobileAccess, MobileAccessError, type MobileAccessDeps } from "../../electron/remote/mobile-access";
 
-
 const NOW = 1_800_000_000_000;
 const serveOnly = JSON.stringify({ TCP: { "443": { HTTPS: true } }, AllowFunnel: {} });
 const withFunnel = JSON.stringify({ TCP: { "443": { HTTPS: true } }, AllowFunnel: { "x.ts.net:443": true } });
@@ -17,10 +16,21 @@ const facts = {
 async function deps(over: Partial<MobileAccessDeps> = {}) {
   const configDir = await mkdtemp(join(tmpdir(), "mobile-access-"));
   const sent: string[] = [];
+  let current: { workspaceId: string; sessionId: string } | null = { workspaceId: "w1", sessionId: "s1" };
+  let onClosed: (() => void) | null = null;
+
   const base: MobileAccessDeps = {
     configDir,
     serveStatus: async () => serveOnly,
-    selection: () => ({ workspaceId: "w1", sessionId: "s1" }),
+    claimWindow: () => ({
+      selection: () => current,
+      onClosed: (listener) => {
+        onClosed = listener;
+        return () => {
+          onClosed = null;
+        };
+      },
+    }),
     snapshot: () => facts,
     send: async ({ text }) => {
       sent.push(text);
@@ -33,7 +43,15 @@ async function deps(over: Partial<MobileAccessDeps> = {}) {
     now: () => NOW,
     ...over,
   };
-  return { deps: base, configDir, sent };
+  return {
+    deps: base,
+    configDir,
+    sent,
+    select: (next: { workspaceId: string; sessionId: string } | null) => {
+      current = next;
+    },
+    closeWindow: () => onClosed?.(),
+  };
 }
 
 test("refuses to open when a funnel rule exists, and when serve cannot be read", async () => {
@@ -47,6 +65,12 @@ test("refuses to open when a funnel rule exists, and when serve cannot be read",
   });
   await expect(createMobileAccess(missing.deps).enable()).rejects.toMatchObject({
     code: "serve-unavailable",
+  });
+
+  const nothingSelected = await deps();
+  nothingSelected.select(null);
+  await expect(createMobileAccess(nothingSelected.deps).enable()).rejects.toMatchObject({
+    code: "no-selection",
   });
 });
 
@@ -88,16 +112,38 @@ test("opens with a short lived code, stores only the token hash and audits write
   }
 });
 
-test("disabling stops the listener and revoking deletes the token", async () => {
+test("revoking kills the credential immediately, not only the file", async () => {
   const { deps: port, configDir } = await deps();
   const access = createMobileAccess(port);
   const status = await access.enable();
   const base = `http://127.0.0.1:${status.port}`;
+  const paired = await fetch(`${base}/api/pair`, {
+    method: "POST",
+    body: JSON.stringify({ code: status.code }),
+  });
+  const { token } = (await paired.json()) as { token: string };
+  const auth = { authorization: `Bearer ${token}` };
+
+  // Before: the credential works.
+  expect((await fetch(`${base}/api/bootstrap`, { headers: auth })).status).toBe(200);
 
   await access.revoke();
   await expect(readFile(join(configDir, "mobile-token.sha256"), "utf8")).rejects.toThrow();
 
-  await access.disable();
+  // After: the same token is worthless, even though the listener is still open.
+  expect((await fetch(`${base}/api/bootstrap`, { headers: auth })).status).toBe(401);
+  await access.close();
+});
+
+test("two enables at once produce one listener, and closing the window ends access", async () => {
+  const { deps: port, closeWindow } = await deps();
+  const access = createMobileAccess(port);
+  const [first, second] = await Promise.all([access.enable(), access.enable()]);
+  expect(first.port).toBe(second.port);
+  expect(access.status().enabled).toBe(true);
+
+  closeWindow();
+  await new Promise((resolve) => setTimeout(resolve, 50));
   expect(access.status().enabled).toBe(false);
-  await expect(fetch(`${base}/api/bootstrap`)).rejects.toThrow();
+  await expect(fetch(`http://127.0.0.1:${first.port}/api/bootstrap`)).rejects.toThrow();
 });
