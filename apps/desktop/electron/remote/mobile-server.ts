@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { MOBILE_PAGE_HTML } from "./mobile-page";
 import {
   authorize,
   matchRoute,
@@ -80,6 +81,11 @@ export async function startMobileServer(input: {
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    // The page and nothing else is public: it is the screen a phone shows before it has a token.
+    if ((request.method ?? "GET") === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+      respondHtml(response, MOBILE_PAGE_HTML);
+      return;
+    }
     const route = matchRoute(request.method ?? "GET", url.pathname);
     if (!route) {
       respond(response, 404, { error: "not-found" });
@@ -233,6 +239,15 @@ export async function startMobileServer(input: {
       streams.clear();
     },
   };
+}
+
+function respondHtml(response: ServerResponse, html: string): void {
+  response.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": Buffer.byteLength(html),
+    "cache-control": "no-store",
+  });
+  response.end(html);
 }
 
 function respond(response: ServerResponse, status: number, body: unknown): void {

@@ -16,6 +16,7 @@ export interface MobileRow {
 }
 
 export interface MobileSession {
+  readonly sessionId: string;
   readonly title: string;
   readonly workspaceName: string;
   readonly status: string;
@@ -133,6 +134,7 @@ export function projectSnapshot(
   input: {
     readonly generation: string;
     readonly workspaceName: string;
+    readonly sessionId: string;
     readonly sessionTitle: string;
     readonly status: string;
     readonly runningSince?: string;
@@ -154,6 +156,7 @@ export function projectSnapshot(
   return {
     generation: input.generation,
     session: {
+      sessionId: input.sessionId,
       title: input.sessionTitle,
       workspaceName: input.workspaceName,
       status: input.status,

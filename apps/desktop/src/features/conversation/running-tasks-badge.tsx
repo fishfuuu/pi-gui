@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { SubagentRunSummary, SubagentTranscriptResult } from "../../../contracts/ipc";
+import type {
+  MobileAccessState,
+  SubagentRunSummary,
+  SubagentTranscriptResult,
+} from "../../../contracts/ipc";
 
 /**
  * What this thread still has running. The list comes from the task metadata on disk, not from the
@@ -19,6 +23,7 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
   // the thread changed, would overwrite a newer list, so it is dropped instead.
   const cycle = useRef(0);
   const inFlight = useRef(false);
+  const [mobile, setMobile] = useState<MobileAccessState | null>(null);
   // Only live work belongs here: a finished task already left its trace in the transcript, and a
   // list that keeps them turns the badge into a history nobody asked for.
   const running = runs.filter((run) => run.status === "running");
@@ -69,6 +74,7 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
   useEffect(() => {
     if (!open) return undefined;
     void load();
+    void window.piApp?.mobileAccess?.("status").then(setMobile).catch(() => undefined);
     const refresh = window.setInterval(() => void load(), 1_500);
     const tick = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => {
@@ -140,6 +146,39 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
           {runningDelegates.length > 0 ? (
             <li className="running-tasks__section">Delegates</li>
           ) : null}
+          <li className="running-tasks__section">手机访问</li>
+          <li className="running-tasks__item running-tasks__item--idle">
+            {mobile?.enabled ? (
+              <button
+                type="button"
+                className="running-tasks__open"
+                onClick={() => {
+                  void window.piApp
+                    ?.mobileAccess?.("disable")
+                    .then((next) => setMobile(next))
+                    .catch(() => undefined);
+                }}
+              >
+                <span className="running-tasks__name">已开启 · 关闭</span>
+                <span className="running-tasks__meta">:{mobile.port}</span>
+                <span className="running-tasks__path">配对码 {mobile.code ?? "（已配对）"}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="running-tasks__open"
+                onClick={() => {
+                  void window.piApp
+                    ?.mobileAccess?.("enable")
+                    .then((next) => setMobile(next))
+                    .catch(() => undefined);
+                }}
+              >
+                <span className="running-tasks__name">开启手机访问</span>
+                <span className="running-tasks__path">仅 Tailscale 内网，默认关闭</span>
+              </button>
+            )}
+          </li>
           {runningDelegates.map((run) => (
             <li key={run.taskId} className="running-tasks__item running-tasks__item--running">
               <button

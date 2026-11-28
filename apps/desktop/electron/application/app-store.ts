@@ -1,4 +1,5 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import { toMobileRows, type MobileRow, type RawMessage } from "../remote/mobile-protocol";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
@@ -1143,6 +1144,55 @@ export class DesktopAppStore {
     attachmentId: string,
   ): Promise<DesktopAppState> {
     return this.conversationOwner.removeComposerAttachment(sessionRef, attachmentId);
+  }
+
+  /**
+   * The projection the phone is allowed to see for one session: prose plus fixed tool categories, and
+   * nothing else. Rows come from the same transcript cache the window renders.
+   */
+  mobileSnapshot(target: {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+  }): {
+    readonly session: {
+      sessionId: string;
+      title: string;
+      workspaceName: string;
+      status: string;
+      runningSince?: string;
+    };
+    readonly rows: readonly MobileRow[];
+  } | null {
+    const sessionRef = { workspaceId: target.workspaceId, sessionId: target.sessionId };
+    const session = this.sessionFromState(sessionRef);
+    if (!session) return null;
+    // The phone follows the window's selected session, which the desktop keeps rendered, so the
+    // cached transcript is the same one on screen; no extra read is issued from the network path.
+    const messages = this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [];
+    const workspace = this.state.workspaces.find((entry) => entry.id === target.workspaceId);
+    return {
+      session: {
+        sessionId: session.id,
+        title: session.title,
+        workspaceName: workspace?.name ?? "",
+        status: session.status,
+        ...(session.runningSince ? { runningSince: session.runningSince } : {}),
+      },
+      rows: toMobileRows(messages as unknown as RawMessage[]),
+    };
+  }
+
+  /** A phone message: text only, queued or prompted like any other, but it keeps the desktop draft. */
+  async mobileSendMessage(
+    target: { readonly workspaceId: string; readonly sessionId: string },
+    text: string,
+  ): Promise<void> {
+    await this.conversationOwner.sendMessageToSession(
+      { workspaceId: target.workspaceId, sessionId: target.sessionId },
+      text,
+      [],
+      { keepComposerDraft: true },
+    );
   }
 
   async submitComposer(

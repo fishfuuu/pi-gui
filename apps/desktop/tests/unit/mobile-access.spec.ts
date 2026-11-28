@@ -3,17 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createMobileAccess, MobileAccessError, type MobileAccessDeps } from "../../electron/remote/mobile-access";
-import type { MobileSnapshot } from "../../electron/remote/mobile-protocol";
+
 
 const NOW = 1_800_000_000_000;
 const serveOnly = JSON.stringify({ TCP: { "443": { HTTPS: true } }, AllowFunnel: {} });
 const withFunnel = JSON.stringify({ TCP: { "443": { HTTPS: true } }, AllowFunnel: { "x.ts.net:443": true } });
 
-const snapshot: MobileSnapshot = {
-  generation: "g1",
-  session: { title: "PR #32 fixes", workspaceName: "wealth-lab", status: "running" },
-  rows: [{ id: "r1", position: 1, role: "user", text: "跑一下测试" }],
-  truncated: false,
+const facts = {
+  session: { sessionId: "s1", title: "PR #32 fixes", workspaceName: "wealth-lab", status: "running" },
+  rows: [{ id: "r1", position: 1, role: "user" as const, text: "跑一下测试" }],
 };
 
 async function deps(over: Partial<MobileAccessDeps> = {}) {
@@ -23,7 +21,7 @@ async function deps(over: Partial<MobileAccessDeps> = {}) {
     configDir,
     serveStatus: async () => serveOnly,
     selection: () => ({ workspaceId: "w1", sessionId: "s1" }),
-    snapshot: () => snapshot,
+    snapshot: () => facts,
     send: async ({ text }) => {
       sent.push(text);
       return { accepted: true, outcome: "queued" };

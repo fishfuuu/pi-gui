@@ -121,6 +121,7 @@ export const desktopIpc = {
   getTaskWorkbenchTemplate: "pi-gui:get-task-workbench-template",
   listSubagentRuns: "pi-gui:list-subagent-runs",
   readSubagentTranscript: "pi-gui:read-subagent-transcript",
+  mobileAccess: "pi-gui:mobile-access",
   saveTaskWorkbenchTemplate: "pi-gui:save-task-workbench-template",
   selectedTranscriptRequest: "pi-gui:selected-transcript-request",
   selectedTranscriptChanged: "pi-gui:selected-transcript-changed",
@@ -750,6 +751,16 @@ export interface SubagentTranscriptResult {
   readonly truncated: boolean;
 }
 
+/** Whether the phone may reach this app, and the code it would need to pair. */
+export interface MobileAccessState {
+  readonly enabled: boolean;
+  readonly port?: number;
+  readonly code?: string;
+  readonly expiresAt?: string;
+}
+
+export type MobileAccessAction = "status" | "enable" | "disable" | "revoke";
+
 export interface PiDesktopApi {
   platform: NodeJS.Platform;
   /** True when the window has no native title bar and the app draws its own. */
@@ -760,6 +771,7 @@ export interface PiDesktopApi {
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   listSubagentRuns(target: SessionRef): Promise<SubagentRunList>;
   readSubagentTranscript(target: SubagentTranscriptTarget): Promise<SubagentTranscriptResult>;
+  mobileAccess(action: MobileAccessAction): Promise<MobileAccessState>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
   onStateChanged(listener: PiDesktopStateListener): () => void;
   getSelectedTranscript(): Promise<SelectedTranscriptRecord | null>;

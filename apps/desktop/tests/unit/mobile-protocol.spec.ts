@@ -73,6 +73,7 @@ test.describe("snapshot and live updates", () => {
   test("the snapshot is the whole projected transcript, and says when it was cut", () => {
     const snapshot = projectSnapshot({
       workspaceName: "wealth-lab",
+      sessionId: "s1",
       sessionTitle: "PR #32 fixes",
       status: "running",
       runningSince: "2026-11-27T00:00:00Z",
@@ -80,6 +81,7 @@ test.describe("snapshot and live updates", () => {
       rows,
     });
     expect(snapshot.session).toEqual({
+      sessionId: "s1",
       title: "PR #32 fixes",
       workspaceName: "wealth-lab",
       status: "running",
@@ -115,6 +117,7 @@ test.describe("snapshot and live updates", () => {
     const text = JSON.stringify(
       projectSnapshot({
         workspaceName: "wealth-lab",
+        sessionId: "s1",
         sessionTitle: "PR #32 fixes",
         status: "idle",
         generation: "g1",

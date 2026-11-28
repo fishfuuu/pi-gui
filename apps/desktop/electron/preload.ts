@@ -18,6 +18,8 @@ import {
   type CustomProviderProbeResult,
   type McpServerScope,
   type McpServersSnapshot,
+  type MobileAccessAction,
+  type MobileAccessState,
   type SubagentRunList,
   type SubagentTranscriptResult,
   type SubagentTranscriptTarget,
@@ -131,6 +133,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.listSubagentRuns, target) as Promise<SubagentRunList>,
   readSubagentTranscript: (target: SubagentTranscriptTarget) =>
     ipcRenderer.invoke(desktopIpc.readSubagentTranscript, target) as Promise<SubagentTranscriptResult>,
+  mobileAccess: (action: MobileAccessAction) =>
+    ipcRenderer.invoke(desktopIpc.mobileAccess, { action }) as Promise<MobileAccessState>,
   getTaskWorkbenchTemplate: (target: SessionRef) =>
     ipcRenderer.invoke(
       desktopIpc.getTaskWorkbenchTemplate,

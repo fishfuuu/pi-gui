@@ -20,7 +20,9 @@ import type {
   ExtensionContext,
   ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
-import { readFile, stat } from "node:fs/promises";
+import { appendFile, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
@@ -38,6 +40,14 @@ import { performExtensionViewHostAction } from "./extensions/extension-view-acti
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
+import { mainFrameHandler } from "./ipc/main-frame-ipc";
+
+const execFileAsync = promisify(execFile);
+
+/** Present only while the owner has opened the phone surface in a window. */
+let mobileAccess: MobileAccess | undefined;
+import type { MobileAccessAction } from "../contracts/ipc";
+import { createMobileAccess, type MobileAccess } from "./remote/mobile-access";
 import {
   createOrchestrationRuntimeExtension,
   createOrchestrationRuntimeTools,
@@ -1081,6 +1091,58 @@ app
       },
     });
     await store.initialize();
+    // The phone surface exists only while the owner keeps it open, and it is bound to this window's
+    // selection: every request re-reads that selection rather than trusting the phone.
+    mobileAccess = createMobileAccess({
+      configDir: configuredUserDataDir,
+      serveStatus: async () => {
+        // A fixture may provide the status so the phone surface is testable without a tailnet.
+        const injected = process.env.PI_APP_MOBILE_SERVE_STATUS;
+        if (injected) return injected;
+        const { stdout } = await execFileAsync("tailscale", ["serve", "status", "--json"]);
+        return stdout;
+      },
+      selection: () => {
+        if (!mainWindow || !windowOwner) return null;
+        const view = windowOwner.viewForWindow(mainWindow);
+        return view.selectedWorkspaceId && view.selectedSessionId
+          ? { workspaceId: view.selectedWorkspaceId, sessionId: view.selectedSessionId }
+          : null;
+      },
+      snapshot: (target) => store!.mobileSnapshot(target),
+      send: async (input) => {
+        await store!.mobileSendMessage(
+          { workspaceId: input.workspaceId, sessionId: input.sessionId },
+          input.text,
+        );
+        return { accepted: true, outcome: "accepted" };
+      },
+      subscribe: (listener) => store!.subscribe(() => listener()),
+      writeFile: (file, data, mode) => writeFile(file, data, { mode }),
+      appendFile: (file, line) => appendFile(file, line),
+      removeFile: (file) => rm(file, { force: true }),
+    });
+    mainFrameHandler(windowOwner)(
+      desktopIpc.mobileAccess,
+      (raw): MobileAccessAction => {
+        const action = (raw as { action?: unknown } | null)?.action;
+        if (action === "status" || action === "enable" || action === "disable" || action === "revoke") {
+          return action;
+        }
+        throw new Error("unknown mobile access action");
+      },
+      (action) => {
+        const access = mobileAccess;
+        if (!access) throw new Error("mobile access is unavailable");
+        return action === "enable"
+          ? access.enable()
+          : action === "disable"
+            ? access.disable()
+            : action === "revoke"
+              ? access.revoke()
+              : access.status();
+      },
+    );
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
@@ -1304,6 +1366,9 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
+  // Revoking first means no phone request can commit while persistence is still flushing.
+  void mobileAccess?.close();
+  mobileAccess = undefined;
   stopNotifications?.();
   stopNotifications = undefined;
   notificationManager = undefined;

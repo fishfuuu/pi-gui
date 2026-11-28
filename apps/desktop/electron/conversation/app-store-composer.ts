@@ -187,7 +187,10 @@ export interface ConversationOwner {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly ComposerAttachment[],
-    options?: { readonly rollbackOptimisticMessageOnError?: boolean },
+    options?: {
+      readonly rollbackOptimisticMessageOnError?: boolean;
+      readonly keepComposerDraft?: boolean;
+    },
   ): Promise<void>;
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
@@ -803,6 +806,8 @@ async function sendMessageToSession(
   attachments: readonly ComposerAttachment[],
   options: {
     readonly rollbackOptimisticMessageOnError?: boolean;
+    /** A phone message must not consume the draft the desktop is composing. */
+    readonly keepComposerDraft?: boolean;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -823,9 +828,11 @@ async function sendMessageToSession(
   store.publishSelectedTranscriptFor(sessionRef);
   clearActiveAssistantMessage(store.conversationState.activeAssistantMessageBySession, sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
-  store.conversationState.composerDraftsBySession.delete(key);
-  store.conversationState.composerAttachmentsBySession.delete(key);
-  await store.persistComposerAttachments(key, []);
+  if (!options.keepComposerDraft) {
+    store.conversationState.composerDraftsBySession.delete(key);
+    store.conversationState.composerAttachmentsBySession.delete(key);
+    await store.persistComposerAttachments(key, []);
+  }
   try {
     await store.driver.sendUserMessage(sessionRef, {
       text,

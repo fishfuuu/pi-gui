@@ -7,7 +7,7 @@ const ISSUED = 1_800_000_000_000;
 
 const snapshot: MobileSnapshot = {
   generation: "g1",
-  session: { title: "PR #32 fixes", workspaceName: "wealth-lab", status: "running" },
+  session: { sessionId: "s1", title: "PR #32 fixes", workspaceName: "wealth-lab", status: "running" },
   rows: [{ id: "r1", position: 1, role: "user", text: "跑一下测试" }],
   truncated: false,
 };
@@ -70,6 +70,22 @@ test("refuses everything without the token, and has no other route at all", asyn
       headers: { authorization: "Bearer anything" },
     });
     expect(stop.status).toBe(404);
+  } finally {
+    await server.close();
+  }
+});
+
+test("serves the page itself before any pairing, and nothing else publicly", async () => {
+  const { app } = fakeApp();
+  const { server, base } = await open(app);
+  try {
+    const page = await fetch(`${base}/`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(await page.text()).toContain("配对码");
+
+    const other = await fetch(`${base}/secret.txt`);
+    expect(other.status).toBe(404);
   } finally {
     await server.close();
   }

@@ -1,6 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { startMobileServer, type MobileAppPort, type MobileServer } from "./mobile-server";
-import { auditLine, parseServeStatus, type MobileSnapshot, type SendOutcome } from "./mobile-protocol";
+import {
+  auditLine,
+  parseServeStatus,
+  projectSnapshot,
+  type MobileSnapshot,
+  type SendOutcome,
+} from "./mobile-protocol";
 
 /**
  * The one place that decides whether the phone may talk to this app at all.
@@ -16,7 +22,20 @@ export interface MobileAccessDeps {
   readonly serveStatus: () => Promise<string>;
   /** The owning window's current selection, or null when nothing is selected. */
   readonly selection: () => { readonly workspaceId: string; readonly sessionId: string } | null;
-  readonly snapshot: (target: { readonly workspaceId: string; readonly sessionId: string }) => MobileSnapshot | null;
+  /** Session metadata and projected rows; the access layer adds the generation it owns. */
+  readonly snapshot: (target: {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+  }) => {
+    readonly session: {
+      readonly sessionId: string;
+      readonly title: string;
+      readonly workspaceName: string;
+      readonly status: string;
+      readonly runningSince?: string;
+    };
+    readonly rows: MobileSnapshot["rows"];
+  } | null;
   readonly send: (input: {
     readonly workspaceId: string;
     readonly sessionId: string;
@@ -108,7 +127,19 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
         const target = deps.selection();
         return target ? { ...target, generation: `g${generation}` } : null;
       },
-      snapshot: (target) => deps.snapshot(target),
+      snapshot: (target) => {
+        const facts = deps.snapshot(target);
+        if (!facts) return null;
+        return projectSnapshot({
+          generation: `g${generation}`,
+          sessionId: facts.session.sessionId,
+          sessionTitle: facts.session.title,
+          workspaceName: facts.session.workspaceName,
+          status: facts.session.status,
+          ...(facts.session.runningSince ? { runningSince: facts.session.runningSince } : {}),
+          rows: facts.rows,
+        });
+      },
       send: (input) => deps.send(input),
       subscribe: (listener) => deps.subscribe(listener),
       audit: (line) => {
