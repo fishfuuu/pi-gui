@@ -125,5 +125,9 @@ Known limits, not fixed in this slice:
   it inherits.
 - The Electron end-to-end tests drive IPC and HTTP directly; they do not click the
   desktop switch or run the phone script in a browser.
-- Sending is deliberately absent. It is planned as its own slice and must go through
-  the driver's atomic queue rather than a second path.
+- Sending exists and goes through the driver's atomic queue, but the review of that slice
+  is not closed: the desktop's queue-edit path can append the wrong entry, direct send and
+  queueing do not share one driver acceptance point, and the phone cannot yet show a queued
+  message before it starts. Until those are fixed, treat sending as beta: it works on the
+  normal path (one message, one retry, 409 on a changed body) and the failure paths are the
+  open part.

@@ -287,13 +287,28 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     ).catch(() => null);
 
     if (!response) {
+      // The outcome is unknown, so the same id and text are retried rather than a fresh attempt.
+      input.value = pending.text;
+      sendButton.disabled = false;
+      note("结果未知，可用同一句话重试");
+      return;
+    }
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
       state.pending = null;
       input.value = pending.text;
       sendButton.disabled = false;
-      note("没有连上，原文已留住");
+      note(failure.error === "command-not-supported" ? "手机端不能发送斜杠命令" : "没有发出，原文已留住");
       return;
     }
-    const body = await response.json().catch(() => ({}));
+    const body = await response.json().catch(() => null);
+    if (!body) {
+      // A success we cannot read is still an unknown outcome: keep the id for the retry.
+      input.value = pending.text;
+      sendButton.disabled = false;
+      note("结果未知，可用同一句话重试");
+      return;
+    }
     state.pending = null;
     if (response.ok) {
       note(body.outcome === "queued" ? "已排队 · 当前回合结束后发送" : "已发送");

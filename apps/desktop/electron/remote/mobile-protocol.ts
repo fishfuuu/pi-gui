@@ -231,6 +231,8 @@ export interface SendLedgerEntry {
   readonly scope: string;
   readonly body: string;
   readonly at: number;
+  /** Set when the attempt finished; only settled entries may age out or be evicted. */
+  settledAt?: number;
   /** The attempt itself, so a retry that arrives mid-flight waits for the real answer. */
   readonly result: Promise<SendOutcome>;
 }
@@ -252,7 +254,9 @@ export function beginSend(
   },
 ): { readonly kind: "conflict" } | { readonly kind: "replay" | "fresh"; readonly result: Promise<SendOutcome> } {
   for (const [key, entry] of ledger) {
-    if (input.now - entry.at > SEND_TTL_MS) ledger.delete(key);
+    if (entry.settledAt !== undefined && input.now - entry.settledAt > SEND_TTL_MS) {
+      ledger.delete(key);
+    }
   }
   const key = `${input.scope}:${input.requestId}`;
   const seen = ledger.get(key);
@@ -261,14 +265,31 @@ export function beginSend(
     return { kind: "replay", result: seen.result };
   }
 
-  // Bounded: the oldest entry leaves rather than growing the map without limit.
+  // Bounded: only settled entries may leave, so an in-flight retry never loses its answer.
   while (ledger.size >= MAX_LEDGER_ENTRIES) {
-    const oldest = [...ledger.entries()].sort((left, right) => left[1].at - right[1].at)[0];
-    if (!oldest) break;
+    const oldest = [...ledger.entries()]
+      .filter(([, entry]) => entry.settledAt !== undefined)
+      .sort((left, right) => (left[1].settledAt ?? 0) - (right[1].settledAt ?? 0))[0];
+    if (!oldest) return { kind: "conflict" };
     ledger.delete(oldest[0]);
   }
   const result = input.run();
-  ledger.set(key, { scope: input.scope, body: input.body, at: input.now, result });
+  const entry: SendLedgerEntry = {
+    scope: input.scope,
+    body: input.body,
+    at: input.now,
+    result,
+  };
+  // Settlement is recorded on the entry itself, so an in-flight attempt is never aged out.
+  void result.then(
+    () => {
+      (entry as { settledAt?: number }).settledAt = input.now;
+    },
+    () => {
+      (entry as { settledAt?: number }).settledAt = input.now;
+    },
+  );
+  ledger.set(key, entry);
   return { kind: "fresh", result };
 }
 

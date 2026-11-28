@@ -217,7 +217,11 @@ export async function startMobileServer(input: {
         respond(response, 400, { error: "command-not-supported" });
         return;
       }
-      // Re-read after the body: the owner may have switched threads while it arrived.
+      // Re-read after the body: the grant may have been revoked or retargeted while it arrived.
+      if (!app.tokenValid(token)) {
+        respond(response, 401, { error: "revoked" });
+        return;
+      }
       const current = app.bootstrap();
       if (!current || current.sessionId !== target.sessionId) {
         respond(response, 409, { error: "stale-selection" });

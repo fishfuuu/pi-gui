@@ -173,9 +173,17 @@ test.describe("audit and send ledger", () => {
     expect(await second.result).toEqual(entry);
   });
 
-  test("the same id with different text is a conflict, and an expired id sends again", () => {
+  test("the same id with different text is a conflict, and a settled id sends again after the ttl", async () => {
     const ledger: SendLedger = new Map();
-    beginSend(ledger, { requestId: "req-2", scope: "w1:s1", body: "a", now: ISSUED, run: runOf() });
+    const first = beginSend(ledger, {
+      requestId: "req-2",
+      scope: "w1:s1",
+      body: "a",
+      now: ISSUED,
+      run: runOf(),
+    });
+    // An in-flight attempt must never age out: only settlement starts the clock.
+    await first.result;
     expect(
       beginSend(ledger, { requestId: "req-2", scope: "w1:s1", body: "b", now: ISSUED + 1, run: runOf() })
         .kind,

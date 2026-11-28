@@ -248,7 +248,9 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
   }
 
   async function revoke(owner?: MobileOwnerWindow): Promise<MobileAccessStatus> {
-    // Dropped synchronously: from here on the old token is worthless even if a request is in flight.
+    // Dropped synchronously: from here on the old token is worthless and any send that already
+    // passed the gate sees a different generation and refuses.
+    generation += 1;
     token = null;
     pairing = null;
     server?.revoke();
