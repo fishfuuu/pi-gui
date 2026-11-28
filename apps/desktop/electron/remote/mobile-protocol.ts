@@ -32,10 +32,18 @@ export function snapshotFingerprint(snapshot: MobileSnapshot): string {
   return JSON.stringify(snapshot);
 }
 
+/** A message the phone sent that is waiting for the running turn to finish. */
+export interface MobileQueuedMessage {
+  readonly id: string;
+  readonly text: string;
+}
+
 export interface MobileSnapshot {
   readonly generation: string;
   readonly session: MobileSession;
   readonly rows: readonly MobileRow[];
+  /** Anything still waiting to be sent, so a "queued" receipt can be checked on screen. */
+  readonly queued?: readonly MobileQueuedMessage[];
   readonly truncated: boolean;
 }
 
@@ -153,6 +161,7 @@ export function projectSnapshot(
     readonly status: string;
     readonly runningSince?: string;
     readonly rows: readonly MobileRow[];
+    readonly queued?: readonly MobileQueuedMessage[];
     readonly maxRows?: number;
     readonly maxTextLength?: number;
     readonly [key: string]: unknown;
@@ -192,6 +201,14 @@ export function projectSnapshot(
     generation: input.generation,
     session,
     rows: fitted,
+    ...(input.queued && input.queued.length > 0
+      ? {
+          queued: input.queued.slice(-10).map((message) => ({
+            id: message.id,
+            text: message.text.slice(0, maxText),
+          })),
+        }
+      : {}),
     truncated: clipped,
   };
 }

@@ -1162,6 +1162,7 @@ export class DesktopAppStore {
       runningSince?: string;
     };
     readonly rows: readonly MobileRow[];
+    readonly queued: readonly { readonly id: string; readonly text: string }[];
   } | null {
     const sessionRef = { workspaceId: target.workspaceId, sessionId: target.sessionId };
     const session = this.sessionFromState(sessionRef);
@@ -1179,6 +1180,11 @@ export class DesktopAppStore {
         ...(session.runningSince ? { runningSince: session.runningSince } : {}),
       },
       rows: toMobileRows(messages),
+      // Waiting sends are shown as text only: an attachment could carry a path.
+      queued: this.getQueuedComposerMessages(sessionRef).map((message) => ({
+        id: message.id,
+        text: message.text,
+      })),
     };
   }
 

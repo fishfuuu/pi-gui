@@ -131,3 +131,5 @@ Known limits, not fixed in this slice:
   message before it starts. Until those are fixed, treat sending as beta: it works on the
   normal path (one message, one retry, 409 on a changed body) and the failure paths are the
   open part.
+- A phone send that has to wait is shown on the phone as "排队中 · <text>" from the snapshot's
+  `queued` list (text only; attachments never cross the wire).

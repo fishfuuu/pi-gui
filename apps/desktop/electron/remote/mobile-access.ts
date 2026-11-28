@@ -49,6 +49,7 @@ export interface MobileAccessDeps {
       readonly runningSince?: string;
     };
     readonly rows: MobileSnapshot["rows"];
+    readonly queued: MobileSnapshot["queued"];
   } | null;
   readonly subscribe: (listener: () => void) => () => void;
   readonly writeFile: (path: string, data: string, mode: number) => Promise<void>;
@@ -207,6 +208,7 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
           status: facts.session.status,
           ...(facts.session.runningSince ? { runningSince: facts.session.runningSince } : {}),
           rows: facts.rows,
+          ...(facts.queued ? { queued: facts.queued } : {}),
         });
       },
       send: async (input) => {

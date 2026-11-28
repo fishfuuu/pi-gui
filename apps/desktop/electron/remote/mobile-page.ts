@@ -46,6 +46,9 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     font:inherit; font-size:17px; max-height:120px; padding:6px 0; }
   button { width:38px; height:38px; border:0; border-radius:999px; background:var(--accent); color:#fff; font-size:17px; }
   button[disabled] { background:var(--chip); color:var(--ink3); }
+  .queued { list-style:none; margin:0 4px 8px; padding:0; display:flex; flex-direction:column; gap:6px; }
+  .queued li { font-size:14px; color:var(--ink2); background:var(--chip); border-radius:12px; padding:8px 12px; }
+  .queued li b { color:var(--ink3); font-weight:400; margin-right:6px; }
   .note { margin:6px 4px 0; font-size:13px; color:var(--ink3); min-height:18px; }
   .pair { position:fixed; inset:0; display:none; place-items:center; padding:24px; background:var(--bg); }
   .pair.on { display:grid; }
@@ -65,6 +68,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
 <main id="rows"></main>
 <div class="working" id="working" hidden><div class="pill"><span id="workingText">Working</span></div></div>
 <footer>
+  <ul class="queued" id="queued" hidden></ul>
   <form id="composer">
     <textarea id="input" rows="1" placeholder="Ask anything"></textarea>
     <button id="send" type="submit" aria-label="发送" disabled>↑</button>
@@ -151,6 +155,20 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     node.textContent = item.role === "tool" ? item.label || "使用了工具" : item.text || "";
   }
 
+  function renderQueued(snapshot) {
+    const list = snapshot.queued || [];
+    const element = $("queued");
+    element.textContent = "";
+    element.hidden = list.length === 0;
+    for (const message of list) {
+      const item = document.createElement("li");
+      const label = document.createElement("b");
+      label.textContent = "排队中";
+      item.append(label, document.createTextNode(message.text));
+      element.appendChild(item);
+    }
+  }
+
   function keepLatest(force) {
     if (force || rowsEl.scrollHeight - rowsEl.scrollTop - rowsEl.clientHeight < 80) {
       rowsEl.scrollTop = rowsEl.scrollHeight;
@@ -171,6 +189,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     rowsEl.textContent = "";
     rendered.clear();
     for (const item of snapshot.rows) applyEvent({ type: "upsert", row: item });
+    renderQueued(snapshot);
     keepLatest(true);
   }
 
