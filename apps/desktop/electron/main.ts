@@ -1108,6 +1108,7 @@ app
         // Bounded: an unresponsive CLI must not leave the surface half-open.
         const { stdout } = await execFileAsync("tailscale", ["serve", "status", "--json"], {
           timeout: 5_000,
+          killSignal: "SIGKILL",
         });
         return stdout;
       },
@@ -1158,7 +1159,7 @@ app
           : action === "disable"
             ? access.disable()
             : action === "revoke"
-              ? access.revoke()
+              ? access.revoke(request.contents)
               : access.status(request.contents);
       },
     );

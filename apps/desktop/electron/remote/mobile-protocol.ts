@@ -63,6 +63,10 @@ const SEND_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_MAX_ROWS = 200;
 /** A legal snapshot must always fit one stream write, so it is trimmed to well under the budget. */
 const MAX_SNAPSHOT_BYTES = 192 * 1024;
+const MAX_TITLE = 200;
+const MAX_WORKSPACE_NAME = 80;
+/** The NDJSON frame carries the event wrapper too; budgeting only the payload understates it. */
+const FRAME_OVERHEAD = 64;
 const DEFAULT_MAX_TEXT = 4_096;
 
 /** A pairing code is single use and short lived; the comparison is exact, including case. */
@@ -159,17 +163,24 @@ export function projectSnapshot(
     clipped = true;
     return { ...row, text: row.text.slice(0, maxText) };
   });
+  const title = input.sessionTitle ?? "";
+  const workspaceName = input.workspaceName ?? "";
+  clipped = clipped || title.length > MAX_TITLE || workspaceName.length > MAX_WORKSPACE_NAME;
   const session = {
     sessionId: input.sessionId,
-    title: input.sessionTitle,
-    workspaceName: input.workspaceName,
+    title: title.slice(0, MAX_TITLE),
+    workspaceName: workspaceName.slice(0, MAX_WORKSPACE_NAME),
     status: input.status,
     ...(input.runningSince ? { runningSince: input.runningSince } : {}),
   };
   // Trim from the oldest row until the encoded snapshot fits: sending one that cannot be written is
   // worse than sending a shorter one that says it is shorter.
+  const fits = (candidate: readonly MobileRow[]) =>
+    Buffer.byteLength(JSON.stringify({ type: "snapshot", snapshot: { session, rows: candidate } })) +
+      FRAME_OVERHEAD <=
+    MAX_SNAPSHOT_BYTES;
   let fitted = rows;
-  while (fitted.length > 1 && Buffer.byteLength(JSON.stringify({ session, rows: fitted })) > MAX_SNAPSHOT_BYTES) {
+  while (fitted.length > 0 && !fits(fitted)) {
     fitted = fitted.slice(1);
     clipped = true;
   }

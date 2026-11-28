@@ -65,7 +65,7 @@ export interface MobileAccess {
   disable(): Promise<MobileAccessStatus>;
   /** Scoped to the asking window: another window never sees this grant's code. */
   status(owner?: MobileOwnerWindow): MobileAccessStatus;
-  revoke(): Promise<MobileAccessStatus>;
+  revoke(owner?: MobileOwnerWindow): Promise<MobileAccessStatus>;
   /** Called by the window's teardown and by `before-quit`. */
   close(): Promise<void>;
 }
@@ -134,11 +134,15 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
       // An already-open grant is reported without its code to any other window.
       return currentStatus(owner);
     }
-    if (enabling) return enabling;
-    enabling = open(owner).finally(() => {
-      enabling = null;
-    });
-    return enabling;
+    if (!enabling) {
+      enabling = open(owner).finally(() => {
+        enabling = null;
+      });
+    }
+    // The shared attempt says "opening finished"; the answer is built per caller, so a window that
+    // merely raced the first one never receives the code.
+    await enabling;
+    return currentStatus(owner);
   }
 
   async function open(owner: MobileOwnerWindow): Promise<MobileAccessStatus> {
@@ -174,7 +178,9 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
         pairing = null;
         const issued = randomBytes(32).toString("hex");
         token = issued;
-        void deps.writeFile(tokenPath, createHash("sha256").update(issued).digest("hex"), 0o600);
+        void deps
+          .writeFile(tokenPath, createHash("sha256").update(issued).digest("hex"), 0o600)
+          .catch(() => undefined);
         return issued;
       },
       tokenValid: (candidate) => generation === mine && token !== null && candidate === token,
@@ -210,6 +216,9 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     );
     if (generation !== mine || closed) {
       await started.close().catch(() => undefined);
+      releaseWindow?.();
+      releaseWindow = null;
+      ownerWindow = null;
       throw new MobileAccessError("serve-unavailable");
     }
     server = started;
@@ -222,13 +231,13 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     return { enabled: false };
   }
 
-  async function revoke(): Promise<MobileAccessStatus> {
+  async function revoke(owner?: MobileOwnerWindow): Promise<MobileAccessStatus> {
     // Dropped synchronously: from here on the old token is worthless even if a request is in flight.
     token = null;
     pairing = null;
     server?.revoke();
     await deps.removeFile(tokenPath).catch(() => undefined);
-    return currentStatus();
+    return currentStatus(owner);
   }
 
   return {

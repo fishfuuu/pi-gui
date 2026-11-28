@@ -268,3 +268,25 @@ test("only an absent or empty funnel rule proves there is no funnel", () => {
   expect(parseServeStatus(JSON.stringify({ AllowFunnel: 1 })).funnel).toBe(true);
   expect(parseServeStatus("not json").funnel).toBe(true);
 });
+
+test("a long title and multibyte rows still fit one frame", () => {
+  const snapshot = projectSnapshot({
+    generation: "g1",
+    sessionId: "s1",
+    sessionTitle: "题".repeat(5_000),
+    workspaceName: "w".repeat(5_000),
+    status: "running",
+    rows: Array.from({ length: 300 }, (_, index) => ({
+      id: `r${index}`,
+      position: index + 1,
+      role: "assistant" as const,
+      text: "长".repeat(4_000),
+    })),
+  });
+
+  expect(snapshot.session.title.length).toBeLessThanOrEqual(200);
+  expect(snapshot.session.workspaceName.length).toBeLessThanOrEqual(80);
+  expect(snapshot.truncated).toBe(true);
+  const frame = JSON.stringify({ type: "snapshot", snapshot });
+  expect(Buffer.byteLength(frame)).toBeLessThanOrEqual(192 * 1024 + 64);
+});

@@ -135,3 +135,25 @@ test("two enables at once produce one listener, and closing the window ends acce
   expect(access.status().enabled).toBe(false);
   await expect(fetch(`http://127.0.0.1:${first.port}/api/bootstrap`)).rejects.toThrow();
 });
+
+test("a window that only raced the enable never receives the code", async () => {
+  const { deps: port } = await deps();
+  const access = createMobileAccess(port);
+  const firstWindow = { id: "A" };
+  const otherWindow = { id: "B" };
+
+  const [mine, theirs] = await Promise.all([
+    access.enable(firstWindow),
+    access.enable(otherWindow),
+  ]);
+  try {
+    // The shared attempt says "opening finished"; each caller is answered for itself.
+    expect(mine.code).toHaveLength(8);
+    expect(theirs.enabled).toBe(true);
+    expect(theirs.code).toBeUndefined();
+    expect(access.status(otherWindow).code).toBeUndefined();
+    expect(access.status(firstWindow).code).toBe(mine.code);
+  } finally {
+    await access.close();
+  }
+});
