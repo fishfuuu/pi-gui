@@ -97,6 +97,19 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.replaceQueuedMessages(sessionRef, messages);
   }
 
+  /** Computes the new queue from its current contents; the safe way to change it. */
+  mutateQueuedMessages(
+    sessionRef: SessionRef,
+    update: (current: readonly SessionQueuedMessage[]) => readonly SessionQueuedMessage[],
+  ): Promise<void> {
+    return this.supervisor.mutateQueuedMessages(sessionRef, update);
+  }
+
+  /** Appends one message atomically (see mutateQueuedMessages). */
+  appendQueuedMessage(sessionRef: SessionRef, message: SessionQueuedMessage): Promise<void> {
+    return this.supervisor.appendQueuedMessage(sessionRef, message);
+  }
+
   cancelCurrentRun(sessionRef: SessionRef): Promise<void> {
     return this.supervisor.cancelCurrentRun(sessionRef);
   }

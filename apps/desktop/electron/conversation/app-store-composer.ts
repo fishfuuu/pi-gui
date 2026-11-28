@@ -56,6 +56,8 @@ type ConversationDriver = Pick<
   | "reloadSession"
   | "renameSession"
   | "replaceQueuedMessages"
+  | "mutateQueuedMessages"
+  | "appendQueuedMessage"
   | "sendUserMessage"
   | "setSessionModel"
   | "setSessionThinkingLevel"
@@ -193,6 +195,8 @@ export interface ConversationOwner {
       readonly deliverAs?: "steer" | "followUp";
     },
   ): Promise<void>;
+  /** A text-only send (the phone): uses the driver's queue, reports what actually happened. */
+  sendTextOnlyMessage(sessionRef: SessionRef, text: string): Promise<"accepted" | "queued">;
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
     text: string,
@@ -233,9 +237,38 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
     cancelCurrentRun: (sessionRef) => cancelCurrentRun(store, sessionRef),
     sendMessageToSession: (sessionRef, text, attachments, options) =>
       sendMessageToSession(store, sessionRef, text, attachments, options),
+    sendTextOnlyMessage: (sessionRef, text) => sendTextOnlyMessage(store, sessionRef, text),
     deliverBackgroundInstruction: (sessionRef, text, options) =>
       deliverBackgroundInstruction(store, sessionRef, text, options),
   };
+}
+
+/**
+ * A text-only send from somewhere other than the composer (the phone). It takes the driver's own
+ * queue primitives, so it composes with whatever the desktop is doing, and it reports what the
+ * driver actually did rather than what the caller hoped.
+ */
+export async function sendTextOnlyMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  text: string,
+): Promise<"accepted" | "queued"> {
+  if (!store.conversationState.loadedTranscriptKeys.has(sessionKey(sessionRef))) {
+    await store.ensureSessionReady(sessionRef);
+  }
+  if (store.sessionFromState(sessionRef)?.archivedAt) {
+    await store.driver.unarchiveSession(sessionRef);
+  }
+  if (store.sessionFromState(sessionRef)?.status === "running") {
+    const queued = buildQueuedComposerMessage({ text, attachments: [], mode: "followUp" });
+    const asSession = toSessionQueuedMessages([queued])[0];
+    if (!asSession) throw new Error("queued message was not built");
+    // Atomic append: a desktop edit or removal in flight cannot drop this message.
+    await store.driver.appendQueuedMessage(sessionRef, asSession);
+    return "queued";
+  }
+  await store.driver.sendUserMessage(sessionRef, { text });
+  return "accepted";
 }
 
 /* ── Public methods ─────────────────────────────────────── */
@@ -400,7 +433,10 @@ async function removeQueuedComposerMessage(
     await store.persistComposerAttachments(key, editState.restoreAttachments);
   }
 
-  await store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next));
+  // Computed against the queue as it stands, so a message another writer appended is kept.
+  await store.driver.mutateQueuedMessages(sessionRef, (current) =>
+    current.filter((message) => message.id !== messageId),
+  );
   return store.refreshState({
     clearLastError: true,
     markSelectedSessionViewed: false,
@@ -443,8 +479,14 @@ async function steerQueuedComposerMessage(
     store.publishSelectedTranscriptFor(sessionRef);
   }
 
+  const steeredAsSession = toSessionQueuedMessages([steeredMessage])[0];
+  if (!steeredAsSession) {
+    return store.emit();
+  }
   try {
-    await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
+    await store.driver.mutateQueuedMessages(sessionRef, (currentQueue) =>
+      currentQueue.map((message) => (message.id === messageId ? steeredAsSession : message)),
+    );
     return store.refreshState({
       clearLastError: true,
       markSelectedSessionViewed: false,
@@ -575,7 +617,9 @@ async function submitComposerToSession(
       store.recordUserMessageRecency(sessionRef);
       // Hand the message to the driver before any await: the session may settle meanwhile, and
       // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
-      await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages);
+      const appended = nextSessionQueuedMessages[nextSessionQueuedMessages.length - 1];
+      if (!appended) throw new Error("queued message was not built");
+      await store.driver.appendQueuedMessage(sessionRef, appended);
       await store.persistComposerAttachments(key, []);
       return store.refreshState({
         clearLastError: true,
@@ -760,10 +804,9 @@ async function deliverBackgroundInstruction(
       mode: "followUp",
     });
     const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
-    await store.driver.replaceQueuedMessages(
-      sessionRef,
-      toSessionQueuedMessages(nextQueuedMessages),
-    );
+    const instructionAsSession = toSessionQueuedMessages(nextQueuedMessages).pop();
+    if (!instructionAsSession) throw new Error("queued message was not built");
+    await store.driver.appendQueuedMessage(sessionRef, instructionAsSession);
     await store.refreshState({
       clearLastError: true,
       markSelectedSessionViewed: false,

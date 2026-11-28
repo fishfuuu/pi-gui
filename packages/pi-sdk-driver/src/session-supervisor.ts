@@ -1268,16 +1268,42 @@ export class SessionSupervisor {
     }
   }
 
+  /**
+   * Replaces the queue with a list computed elsewhere. Prefer `mutateQueuedMessages`, which computes
+   * inside the serialized step: a whole-table replace erases anything another writer added between
+   * the caller reading the list and this call landing.
+   */
   async replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
+  ): Promise<void> {
+    return this.mutateQueuedMessages(sessionRef, () => messages);
+  }
+
+  /** Appends one message atomically, so a concurrent edit or removal cannot drop it. */
+  async appendQueuedMessage(
+    sessionRef: SessionRef,
+    message: SessionQueuedMessage,
+  ): Promise<void> {
+    return this.mutateQueuedMessages(sessionRef, (current) => [...current, message]);
+  }
+
+  /**
+   * Changes the queue from its *current* contents. `update` runs inside the queue step, after every
+   * earlier step has been applied, which is what makes a desktop edit and a phone send compose
+   * instead of overwriting each other.
+   */
+  async mutateQueuedMessages(
+    sessionRef: SessionRef,
+    update: (current: readonly SessionQueuedMessage[]) => readonly SessionQueuedMessage[],
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
     await this.changeQueue(record, (session) => {
       // The app's list can still hold messages pi has delivered; they must not go back to pi.
       forgetDeliveredQueuedMessages(record, session);
-      record.queuedMessages = messages
+      // Computed here, inside the serialized step, from the list as it stands now.
+      record.queuedMessages = update(record.queuedMessages)
         .filter((message) => !record.startedQueuedMessageIds.has(message.id))
         .map((message) => cloneQueuedMessage(message));
       record.queuedStartFailed = false;
