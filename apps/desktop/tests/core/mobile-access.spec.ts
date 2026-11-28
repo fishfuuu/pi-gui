@@ -90,3 +90,89 @@ test("a funnel rule keeps the phone surface closed", async () => {
     await harness.close();
   }
 });
+
+async function openPhone(window: Awaited<ReturnType<typeof launchDesktop>>["firstWindow"] extends never ? never : any) {
+  const enabled = await window.evaluate(() => window.piApp.mobileAccess("enable"));
+  const base = `http://127.0.0.1:${enabled.port}`;
+  const paired = await fetch(`${base}/api/pair`, {
+    method: "POST",
+    body: JSON.stringify({ code: enabled.code }),
+  });
+  const { token } = (await paired.json()) as { token: string };
+  const target = (await (
+    await fetch(`${base}/api/bootstrap`, { headers: { authorization: `Bearer ${token}` } })
+  ).json()) as { sessionId: string };
+  const send = (text: string, requestId: string) =>
+    fetch(`${base}/api/session/${target.sessionId}/message`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ text, requestId }),
+    });
+  return { base, send };
+}
+
+test("three retries of one request id commit once and leave the draft alone", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("phone-retry");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+    envOverrides: { PI_APP_MOBILE_SERVE_STATUS: SERVE_ONLY },
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Phone retry");
+    const { send } = await openPhone(window);
+
+    // The desktop is mid-composition; nothing the phone does may consume what it typed.
+    const composer = window.getByTestId("composer");
+    await composer.click();
+    await composer.fill("桌面正在写的草稿");
+
+    const responses = await Promise.all([
+      send("重试消息", "retry-1"),
+      send("重试消息", "retry-1"),
+      send("重试消息", "retry-1"),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200, 200]);
+    await expect(window.getByText("重试消息")).toHaveCount(1, { timeout: 20_000 });
+    await expect(composer).toHaveValue("桌面正在写的草稿");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a phone message joins a thread the desktop is already using", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("phone-shared");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+    envOverrides: { PI_APP_MOBILE_SERVE_STATUS: SERVE_ONLY },
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Phone shared");
+    const { send } = await openPhone(window);
+
+    // The desktop starts the turn; the phone adds to the same thread while it is under way.
+    const desktopState = await window.evaluate(() =>
+      window.piApp.submitComposer("桌面的消息").then(
+        (state) => ({ ok: true, workspaces: state.workspaces.length }),
+        (error: unknown) => ({ ok: false, error: String(error) }),
+      ),
+    );
+    expect(desktopState).toMatchObject({ ok: true });
+    await expect(window.getByText("桌面的消息")).toBeVisible({ timeout: 30_000 });
+
+    const phoneState = await send("手机补一句", "shared-1");
+    expect(phoneState.status).toBe(200);
+    await expect(window.getByText("手机补一句")).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await harness.close();
+  }
+});
