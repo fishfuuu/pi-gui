@@ -1105,7 +1105,10 @@ app
             ? process.env.PI_APP_MOBILE_SERVE_STATUS
             : undefined;
         if (injected) return injected;
-        const { stdout } = await execFileAsync("tailscale", ["serve", "status", "--json"]);
+        // Bounded: an unresponsive CLI must not leave the surface half-open.
+        const { stdout } = await execFileAsync("tailscale", ["serve", "status", "--json"], {
+          timeout: 5_000,
+        });
         return stdout;
       },
       // The window that asked owns the grant for its whole lifetime.
@@ -1156,7 +1159,7 @@ app
             ? access.disable()
             : action === "revoke"
               ? access.revoke()
-              : access.status();
+              : access.status(request.contents);
       },
     );
     themeManager.setMode(store.snapshot().themeMode);

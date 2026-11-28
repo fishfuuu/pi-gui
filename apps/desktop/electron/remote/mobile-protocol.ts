@@ -28,8 +28,8 @@ export interface MobileSession {
  * row, a status change or a rename, which is exactly what a watching phone needs to see.
  */
 export function snapshotFingerprint(snapshot: MobileSnapshot): string {
-  const rows = snapshot.rows.map((row) => `${row.id}:${row.role}:${row.label ?? ""}:${row.text ?? ""}`);
-  return [snapshot.generation, snapshot.session.status, snapshot.session.title, rows.join("\u0001")].join("\u0002");
+  // The whole projection, so a change to any field the page renders is noticed, not only a new row.
+  return JSON.stringify(snapshot);
 }
 
 export interface MobileSnapshot {
@@ -61,6 +61,8 @@ const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const PAIRING_TTL_MS = 5 * 60 * 1000;
 const SEND_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_MAX_ROWS = 200;
+/** A legal snapshot must always fit one stream write, so it is trimmed to well under the budget. */
+const MAX_SNAPSHOT_BYTES = 192 * 1024;
 const DEFAULT_MAX_TEXT = 4_096;
 
 /** A pairing code is single use and short lived; the comparison is exact, including case. */
@@ -157,16 +159,24 @@ export function projectSnapshot(
     clipped = true;
     return { ...row, text: row.text.slice(0, maxText) };
   });
+  const session = {
+    sessionId: input.sessionId,
+    title: input.sessionTitle,
+    workspaceName: input.workspaceName,
+    status: input.status,
+    ...(input.runningSince ? { runningSince: input.runningSince } : {}),
+  };
+  // Trim from the oldest row until the encoded snapshot fits: sending one that cannot be written is
+  // worse than sending a shorter one that says it is shorter.
+  let fitted = rows;
+  while (fitted.length > 1 && Buffer.byteLength(JSON.stringify({ session, rows: fitted })) > MAX_SNAPSHOT_BYTES) {
+    fitted = fitted.slice(1);
+    clipped = true;
+  }
   return {
     generation: input.generation,
-    session: {
-      sessionId: input.sessionId,
-      title: input.sessionTitle,
-      workspaceName: input.workspaceName,
-      status: input.status,
-      ...(input.runningSince ? { runningSince: input.runningSince } : {}),
-    },
-    rows,
+    session,
+    rows: fitted,
     truncated: clipped,
   };
 }

@@ -63,7 +63,8 @@ export interface MobileAccessStatus {
 export interface MobileAccess {
   enable(owner: MobileOwnerWindow): Promise<MobileAccessStatus>;
   disable(): Promise<MobileAccessStatus>;
-  status(): MobileAccessStatus;
+  /** Scoped to the asking window: another window never sees this grant's code. */
+  status(owner?: MobileOwnerWindow): MobileAccessStatus;
   revoke(): Promise<MobileAccessStatus>;
   /** Called by the window's teardown and by `before-quit`. */
   close(): Promise<void>;
@@ -91,17 +92,20 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
   let generation = 0;
   let enabling: Promise<MobileAccessStatus> | null = null;
   let closed = false;
+  let ownerWindow: MobileOwnerWindow | null = null;
 
   const tokenPath = `${deps.configDir}/${TOKEN_FILE}`;
   const auditPath = `${deps.configDir}/${AUDIT_FILE}`;
 
-  function currentStatus(): MobileAccessStatus {
+  function currentStatus(owner?: MobileOwnerWindow): MobileAccessStatus {
     if (!server) return { enabled: false };
+    const mine = owner === undefined || (ownerWindow !== null && owner === ownerWindow);
     return {
       enabled: true,
       port: server.port,
-      ...(pairing ? { code: pairing.code } : {}),
-      ...(pairing ? { expiresAt: new Date(pairing.issuedAt + PAIRING_TTL_MS).toISOString() } : {}),
+      // The code is a credential for this grant: only the window that opened it may read it.
+      ...(mine && pairing ? { code: pairing.code } : {}),
+      ...(mine && pairing ? { expiresAt: new Date(pairing.issuedAt + PAIRING_TTL_MS).toISOString() } : {}),
     };
   }
 
@@ -121,11 +125,15 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     unsubscribe = null;
     releaseWindow?.();
     releaseWindow = null;
+    ownerWindow = null;
     await listening?.close().catch(() => undefined);
   }
 
   async function enable(owner: MobileOwnerWindow): Promise<MobileAccessStatus> {
-    if (server) return currentStatus();
+    if (server) {
+      // An already-open grant is reported without its code to any other window.
+      return currentStatus(owner);
+    }
     if (enabling) return enabling;
     enabling = open(owner).finally(() => {
       enabling = null;
@@ -148,6 +156,7 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     }
     if (status.funnel) throw new MobileAccessError("funnel-enabled");
 
+    ownerWindow = owner;
     const claimed = deps.claimWindow(owner);
     if (!claimed || !claimed.selection()) {
       pairing = null;
