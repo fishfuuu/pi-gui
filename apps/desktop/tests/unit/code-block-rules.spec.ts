@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { codeBlockCopyLabel, isFencedCodeBlock } from "../../src/features/conversation/code-block-rules";
+import { codeBlockCopyTitle, isFencedCodeBlock } from "../../src/features/conversation/code-block-rules";
 
 test("a fenced block gets a copy button and inline code does not", () => {
   expect(isFencedCodeBlock("language-ts", "const a = 1;\n")).toBe(true);
@@ -9,7 +9,7 @@ test("a fenced block gets a copy button and inline code does not", () => {
   expect(isFencedCodeBlock("", "copy")).toBe(false);
 });
 
-test("the button says what it just did", () => {
-  expect(codeBlockCopyLabel(false)).toBe("复制");
-  expect(codeBlockCopyLabel(true)).toBe("已复制");
+test("the button names itself for screen readers and on hover", () => {
+  expect(codeBlockCopyTitle(false)).toBe("复制代码");
+  expect(codeBlockCopyTitle(true)).toBe("已复制");
 });

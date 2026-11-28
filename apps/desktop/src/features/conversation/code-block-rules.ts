@@ -9,7 +9,7 @@ export function isFencedCodeBlock(className: string | undefined, text: string): 
   return text.includes("\n");
 }
 
-/** The button's own words, kept out of the component so it can be asserted directly. */
-export function codeBlockCopyLabel(copied: boolean): string {
-  return copied ? "已复制" : "复制";
+/** Spoken and hover text only: the button itself is the copy icon, matching the message actions. */
+export function codeBlockCopyTitle(copied: boolean): string {
+  return copied ? "已复制" : "复制代码";
 }

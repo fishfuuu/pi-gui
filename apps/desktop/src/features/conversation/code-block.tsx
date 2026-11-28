@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { codeBlockCopyLabel } from "./code-block-rules";
+import { CopyIcon } from "../../ui/icons";
+import { codeBlockCopyTitle } from "./code-block-rules";
 
 /**
  * A fenced code block with one copy button. The text is what the user sees: nothing is added to or
@@ -25,14 +26,15 @@ export function CodeBlock({ className, text }: { readonly className?: string; re
   return (
     <div className="message__code">
       <button
-        aria-label="复制代码"
+        aria-label={codeBlockCopyTitle(copied)}
         className="message__code-copy"
         data-copied={copied ? "true" : undefined}
         data-testid="code-copy"
         onClick={copy}
+        title={codeBlockCopyTitle(copied)}
         type="button"
       >
-        {codeBlockCopyLabel(copied)}
+        <CopyIcon />
       </button>
       <pre>
         <code className={className}>{text}</code>

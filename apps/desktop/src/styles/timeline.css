@@ -1499,10 +1499,12 @@
   position: absolute;
   top: 8px;
   right: 8px;
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   color: var(--code-ink);
   background: var(--overlay-subtle);
   border: 1px solid var(--code-border);
