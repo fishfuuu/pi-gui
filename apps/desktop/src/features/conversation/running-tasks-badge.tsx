@@ -24,6 +24,10 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
   const cycle = useRef(0);
   const inFlight = useRef(false);
   const [mobile, setMobile] = useState<MobileAccessState | null>(null);
+  // Asked once on mount so the switch is reachable in a thread that never ran a task.
+  useEffect(() => {
+    void window.piApp?.mobileAccess?.("status").then(setMobile).catch(() => undefined);
+  }, []);
   // Only live work belongs here: a finished task already left its trace in the transcript, and a
   // list that keeps them turns the badge into a history nobody asked for.
   const running = runs.filter((run) => run.status === "running");
@@ -83,11 +87,8 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
     };
   }, [open, load]);
 
-  // Hidden only when this thread never launched anything: a finished run still leaves the entry
-  // reachable, otherwise the surface is impossible to find the moment work ends.
-  if (runs.length === 0 && !open) {
-    return null;
-  }
+  // Always present. A switch that only exists after something ran cannot be found at the moment it is
+  // needed, and the phone surface has to be openable from a thread that never launched a task.
   const label =
     runningCount === 0
       ? "No background work running"

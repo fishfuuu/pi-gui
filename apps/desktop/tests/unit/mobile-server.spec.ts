@@ -137,41 +137,6 @@ test("pairs once with the code, then serves a snapshot", async () => {
   }
 });
 
-test("sends once per request id and refuses extension commands", async () => {
-  const { app, sent } = fakeApp();
-  const { server, base } = await open(app);
-  const headers = { authorization: `Bearer ${await pair(base)}` };
-  try {
-    const body = JSON.stringify({ text: "把最后 40 行贴给我", requestId: "req-1" });
-    const first = await fetch(`${base}/api/session/s1/message`, { method: "POST", headers, body });
-    expect(first.status).toBe(200);
-    expect(await first.json()).toMatchObject({ outcome: "queued" });
-
-    // A retry with the same id must not produce a second prompt.
-    const retry = await fetch(`${base}/api/session/s1/message`, { method: "POST", headers, body });
-    expect(retry.status).toBe(200);
-    expect(sent).toHaveLength(1);
-
-    const command = await fetch(`${base}/api/session/s1/message`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ text: "/compact", requestId: "req-2" }),
-    });
-    expect(command.status).toBe(400);
-    expect(await command.json()).toEqual({ error: "command-not-supported" });
-
-    const stale = await fetch(`${base}/api/session/other/message`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ text: "hi", requestId: "req-3" }),
-    });
-    expect(stale.status).toBe(409);
-    expect(sent).toHaveLength(1);
-  } finally {
-    await server.close();
-  }
-});
-
 test("revoking the token closes an open stream", async () => {
   let valid = true;
   const { app } = fakeApp({ tokenValid: () => valid });

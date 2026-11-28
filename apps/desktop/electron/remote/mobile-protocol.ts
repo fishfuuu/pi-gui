@@ -43,7 +43,7 @@ export interface SendOutcome {
 export type SendLedger = Map<string, SendLedgerEntry>;
 
 export interface RouteMatch {
-  readonly name: "pair" | "bootstrap" | "stream" | "message";
+  readonly name: "pair" | "bootstrap" | "stream";
   readonly params: { readonly sessionId?: string };
 }
 
@@ -75,7 +75,7 @@ export function authorize(header: string | undefined, token: string): boolean {
 }
 
 /**
- * The four routes the phone may use. Anything absent here has no handler behind it, so a request for
+ * The three routes the phone may use. Anything absent here has no handler behind it, so a request for
  * settings, a terminal, a diff or a stop cannot reach code that would answer it.
  */
 export function matchRoute(method: string, path: string): RouteMatch | null {
@@ -83,10 +83,6 @@ export function matchRoute(method: string, path: string): RouteMatch | null {
   if (upper === "POST" && path === "/api/pair") return { name: "pair", params: {} };
   if (upper === "GET" && path === "/api/bootstrap") return { name: "bootstrap", params: {} };
   if (upper === "POST" && path === "/api/stream") return { name: "stream", params: {} };
-  const message = /^\/api\/session\/([^/]+)\/message$/.exec(path);
-  if (upper === "POST" && message?.[1] && SESSION_ID.test(message[1])) {
-    return { name: "message", params: { sessionId: message[1] } };
-  }
   return null;
 }
 

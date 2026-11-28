@@ -5,7 +5,6 @@ import {
   parseServeStatus,
   projectSnapshot,
   type MobileSnapshot,
-  type SendOutcome,
 } from "./mobile-protocol";
 
 /**
@@ -44,11 +43,6 @@ export interface MobileAccessDeps {
     };
     readonly rows: MobileSnapshot["rows"];
   } | null;
-  readonly send: (input: {
-    readonly workspaceId: string;
-    readonly sessionId: string;
-    readonly text: string;
-  }) => Promise<SendOutcome>;
   readonly subscribe: (listener: () => void) => () => void;
   readonly writeFile: (path: string, data: string, mode: number) => Promise<void>;
   readonly appendFile: (path: string, line: string) => Promise<void>;
@@ -114,6 +108,8 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
    */
   async function teardown(): Promise<void> {
     generation += 1;
+    // A pending enable must finish (and then refuse) before teardown reports completion.
+    await enabling?.catch(() => undefined);
     token = null;
     pairing = null;
     const listening = server;
@@ -135,6 +131,10 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
   }
 
   async function open(): Promise<MobileAccessStatus> {
+    // Allocated before the first await: a disable() that lands while the CLI is running must win.
+    const mine = generation + 1;
+    generation = mine;
+    pairing = { code: randomCode(), issuedAt: now() };
     // Funnel and serve can share a hostname, and a status we cannot read proves nothing, so both
     // cases refuse rather than expose an agent that can run commands to the open internet.
     let status: { funnel: boolean; https: boolean };
@@ -146,11 +146,11 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     if (status.funnel) throw new MobileAccessError("funnel-enabled");
 
     const claimed = deps.claimWindow();
-    if (!claimed || !claimed.selection()) throw new MobileAccessError("no-selection");
+    if (!claimed || !claimed.selection()) {
+      pairing = null;
+      throw new MobileAccessError("no-selection");
+    }
 
-    const mine = generation + 1;
-    generation = mine;
-    pairing = { code: randomCode(), issuedAt: now() };
     releaseWindow = claimed.onClosed(() => {
       void teardown();
     });
@@ -183,15 +183,6 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
           ...(facts.session.runningSince ? { runningSince: facts.session.runningSince } : {}),
           rows: facts.rows,
         });
-      },
-      send: async (input) => {
-        // Checked again here because the caller may have waited on a request body in between.
-        if (generation !== mine) return { accepted: false, outcome: "failed", code: "revoked" };
-        const still = claimed.selection();
-        if (!still || still.sessionId !== input.sessionId) {
-          return { accepted: false, outcome: "failed", code: "stale-selection" };
-        }
-        return deps.send(input);
       },
       subscribe: (listener) => deps.subscribe(listener),
       audit: (line) => {

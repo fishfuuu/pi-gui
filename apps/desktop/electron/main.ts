@@ -1099,8 +1099,8 @@ app
       port: 47615,
       configDir: configuredUserDataDir,
       serveStatus: async () => {
-        // A fixture may provide the status so the phone surface is testable without a tailnet.
-        const injected = process.env.PI_APP_MOBILE_SERVE_STATUS;
+        // Only the test lane may inject a status: a packaged build always asks Tailscale itself.
+        const injected = process.env.PI_APP_TEST_LANE ? process.env.PI_APP_MOBILE_SERVE_STATUS : undefined;
         if (injected) return injected;
         const { stdout } = await execFileAsync("tailscale", ["serve", "status", "--json"]);
         return stdout;
@@ -1126,11 +1126,6 @@ app
         };
       },
       snapshot: (target) => store!.mobileSnapshot(target),
-      send: (input) =>
-        store!.mobileSendMessage(
-          { workspaceId: input.workspaceId, sessionId: input.sessionId },
-          input.text,
-        ),
       subscribe: (listener) => store!.subscribe(() => listener()),
       writeFile: (file, data, mode) => writeFile(file, data, { mode }),
       appendFile: (file, line) => {

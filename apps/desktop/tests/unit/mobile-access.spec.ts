@@ -15,7 +15,7 @@ const facts = {
 
 async function deps(over: Partial<MobileAccessDeps> = {}) {
   const configDir = await mkdtemp(join(tmpdir(), "mobile-access-"));
-  const sent: string[] = [];
+
   let current: { workspaceId: string; sessionId: string } | null = { workspaceId: "w1", sessionId: "s1" };
   let onClosed: (() => void) | null = null;
 
@@ -32,10 +32,6 @@ async function deps(over: Partial<MobileAccessDeps> = {}) {
       },
     }),
     snapshot: () => facts,
-    send: async ({ text }) => {
-      sent.push(text);
-      return { accepted: true, outcome: "queued" };
-    },
     subscribe: () => () => undefined,
     writeFile: (path, data, mode) => writeFile(path, data, { mode }),
     appendFile: (path, line) => appendFile(path, line),
@@ -46,7 +42,6 @@ async function deps(over: Partial<MobileAccessDeps> = {}) {
   return {
     deps: base,
     configDir,
-    sent,
     select: (next: { workspaceId: string; sessionId: string } | null) => {
       current = next;
     },
@@ -75,7 +70,7 @@ test("refuses to open when a funnel rule exists, and when serve cannot be read",
 });
 
 test("opens with a short lived code, stores only the token hash and audits writes", async () => {
-  const { deps: port, configDir, sent } = await deps();
+  const { deps: port, configDir } = await deps();
   const access = createMobileAccess(port);
   const status = await access.enable();
   try {
@@ -96,17 +91,10 @@ test("opens with a short lived code, stores only the token hash and audits write
     expect(stored).not.toBe(token);
     expect(stored).toMatch(/^[0-9a-f]{64}$/);
 
-    const sentResponse = await fetch(`${base}/api/session/s1/message`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text: "把最后的 40 行贴给我", requestId: "req-1" }),
-    });
-    expect(sentResponse.status).toBe(200);
-    expect(sent).toHaveLength(1);
+    expect((await fetch(`${base}/api/bootstrap`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
 
     const audit = await readFile(join(configDir, "mobile-audit.log"), "utf8");
-    expect(audit).toContain("message s1");
-    expect(audit).not.toContain("40 行");
+    expect(audit).toContain("pair accepted");
   } finally {
     await access.close();
   }

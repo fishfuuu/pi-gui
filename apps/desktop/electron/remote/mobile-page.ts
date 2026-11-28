@@ -65,11 +65,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
 <main id="rows"></main>
 <div class="working" id="working" hidden><div class="pill"><span id="workingText">Working</span></div></div>
 <footer>
-  <form id="composer">
-    <textarea id="input" rows="1" placeholder="Ask anything"></textarea>
-    <button id="send" type="submit" aria-label="发送" disabled>↑</button>
-  </form>
-  <p class="note" id="note"></p>
+  <p class="note" id="note">只能查看 · 发消息请在电脑上</p>
 </footer>
 <div class="pair" id="pair">
   <div>
@@ -259,50 +255,6 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   $("pairGo").addEventListener("click", () => void pair($("code").value.trim().toUpperCase()));
   $("pair").addEventListener("keydown", (event) => {
     if (event.key === "Enter") $("pairGo").click();
-  });
-
-  const input = $("input");
-  const send = $("send");
-  input.addEventListener("input", () => {
-    input.style.height = "auto";
-    input.style.height = Math.min(input.scrollHeight, 120) + "px";
-    send.disabled = input.value.trim().length === 0;
-  });
-
-  $("composer").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const typed = input.value.trim();
-    // A retry keeps the text and its id, so the server can recognise the same attempt.
-    if (!state.pending) {
-      if (!typed || !state.sessionId) return;
-      state.pending = { text: typed, requestId: crypto.randomUUID() };
-    }
-    input.value = "";
-    input.style.height = "auto";
-    send.disabled = true;
-    const pending = state.pending;
-    const response = await api(
-      "/api/session/" + encodeURIComponent(state.sessionId) + "/message",
-      { method: "POST", body: JSON.stringify(pending) },
-    ).catch(() => null);
-
-    if (!response) {
-      state.pending = null;
-      input.value = pending.text;
-      send.disabled = false;
-      note("没有连上，原文已留住");
-      return;
-    }
-    const body = await response.json().catch(() => ({}));
-    state.pending = null;
-    if (response.ok) {
-      note(body.outcome === "queued" ? "已排队 · 当前回合结束后发送" : "已发送");
-      setTimeout(() => note(""), 4000);
-      return;
-    }
-    input.value = pending.text;
-    send.disabled = false;
-    note(body.error === "command-not-supported" ? "手机端不能发送斜杠命令" : "没有发出，原文已留住");
   });
 
   setInterval(() => {
