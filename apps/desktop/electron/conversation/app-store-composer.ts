@@ -277,16 +277,32 @@ export async function sendTextOnlyMessage(
     [],
   );
   store.publishSelectedTranscriptFor(sessionRef);
-  try {
-    await store.driver.sendUserMessage(sessionRef, { text });
-  } catch (error) {
+  const rollBack = () => {
     const transcript = store.conversationState.transcriptCache.get(key) ?? [];
     store.conversationState.transcriptCache.set(
       key,
       transcript.filter((message) => message.id !== optimisticMessageId),
     );
     store.publishSelectedTranscriptFor(sessionRef);
-    throw error;
+  };
+
+  const sending = store.driver.sendUserMessage(sessionRef, { text });
+  // The prompt itself can run for minutes. The caller wants "did this start", not "how did it end",
+  // so a short window catches an immediate refusal and everything after it is the turn's business.
+  const early = await Promise.race([
+    sending.then(
+      () => "settled" as const,
+      (error: unknown) => ({ error }) as const,
+    ),
+    new Promise<"running">((resolve) => setTimeout(() => resolve("running"), 1_500)),
+  ]);
+  if (early === "running") {
+    void sending.catch(rollBack);
+    return "accepted";
+  }
+  if (typeof early === "object") {
+    rollBack();
+    throw early.error;
   }
   return "accepted";
 }
