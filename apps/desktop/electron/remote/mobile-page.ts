@@ -12,6 +12,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
 <meta name="color-scheme" content="dark light" />
 <title>pi-gui</title>
 <link rel="manifest" href="/manifest.webmanifest" />
+<link rel="apple-touch-icon" href="/icon-180.png" />
 <style>
   :root {
     --bg:#f6f6f7; --card:#fff; --ink:#141517; --ink2:#5b6068; --ink3:#9aa0a8;
@@ -31,8 +32,9 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
 
   header { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:10px;
     padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
-    background:color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter:saturate(180%) blur(18px);
-    border-bottom:.5px solid var(--hair); }
+    /* A distinct surface: the header must read as chrome, not as the first bubble. */
+    background:var(--card); backdrop-filter:saturate(180%) blur(18px);
+    border-bottom:.5px solid var(--hair); box-shadow:0 1px 3px rgb(20 21 23 / 5%); }
   header h1 { margin:0; font-size:16px; font-weight:600; letter-spacing:-.01em;
     overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   header p { margin:3px 0 0; font-size:12.5px; color:var(--ink3); overflow:hidden; white-space:nowrap;
@@ -79,7 +81,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   .queued li b { color:var(--ink3); font-weight:500; margin-right:7px; }
 
   footer { position:sticky; bottom:0; padding:8px 12px calc(10px + env(safe-area-inset-bottom));
-    background:color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter:saturate(180%) blur(18px); }
+    background:var(--bg); }
   form { display:flex; align-items:flex-end; gap:8px; padding:7px 8px 7px 16px; background:var(--card);
     border:.5px solid var(--hair); border-radius:24px; box-shadow:var(--shadow); }
   textarea { flex:1; border:0; outline:0; resize:none; background:transparent; color:var(--ink);

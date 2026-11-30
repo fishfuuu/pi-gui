@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { MOBILE_PAGE_HTML } from "./mobile-page";
+import { ICON_180_PNG, ICON_512_PNG } from "./mobile-icons";
 import {
   authorize,
   matchRoute,
@@ -100,15 +101,8 @@ const MOBILE_MANIFEST = JSON.stringify({
   background_color: "#f6f6f7",
   theme_color: "#f6f6f7",
   icons: [
-    {
-      src:
-        "data:image/svg+xml," +
-        encodeURIComponent(
-          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><rect width="180" height="180" rx="40" fill="#2f6fed"/><text x="90" y="118" font-size="86" font-family="system-ui" fill="#fff" text-anchor="middle">π</text></svg>',
-        ),
-      sizes: "180x180",
-      type: "image/svg+xml",
-    },
+    { src: "/icon-180.png", sizes: "180x180", type: "image/png" },
+    { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
   ],
 });
 
@@ -237,6 +231,14 @@ export async function startMobileServer(input: {
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     // The page and nothing else is public: it is the screen a phone shows before it has a token.
+    if ((request.method ?? "GET") === "GET" && (url.pathname === "/icon-180.png" || url.pathname === "/icon-512.png")) {
+      respondBytes(
+        response,
+        Buffer.from(url.pathname === "/icon-180.png" ? ICON_180_PNG : ICON_512_PNG, "base64"),
+        "image/png",
+      );
+      return;
+    }
     if ((request.method ?? "GET") === "GET" && url.pathname === "/sw.js") {
       respondText(response, MOBILE_SW_JS, "text/javascript; charset=utf-8");
       return;
@@ -511,6 +513,11 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   } catch {
     return null;
   }
+}
+
+function respondBytes(response: ServerResponse, body: Buffer, contentType: string): void {
+  response.writeHead(200, { "content-type": contentType, "cache-control": "max-age=86400" });
+  response.end(body);
 }
 
 function respondText(response: ServerResponse, body: string, contentType: string): void {
