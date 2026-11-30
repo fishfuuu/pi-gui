@@ -107,13 +107,17 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   .sheet__list li small { display:block; margin-top:3px; font-size:12.5px; color:var(--ink3); }
   .sheet__list li.on { border-color:var(--accent); box-shadow:0 0 0 1.5px var(--accent) inset; }
 
-  .pair { position:fixed; inset:0; z-index:30; display:none; place-items:center; padding:28px;
+  .pair { position:fixed; inset:0; z-index:30; display:none; flex-direction:column;
+    align-items:center; justify-content:center; overflow-y:auto;
+    padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
     background:var(--bg); }
-  .pair.on { display:grid; }
-  .pair > * { width:100%; max-width:340px; }
-  .pair input { height:56px; text-align:center; font-size:26px; letter-spacing:.35em;
+  .pair.on { display:flex; }
+  .pair > div { width:100%; max-width:360px; display:flex; flex-direction:column; gap:12px; }
+  .pair h2 { font-size:18px; line-height:1.4; margin:0; }
+  .pair input { width:100%; height:58px; text-align:center; font-size:26px; letter-spacing:.3em;
     border:.5px solid var(--hair); border-radius:16px; background:var(--card); color:var(--ink); }
   .pair button { width:100%; height:48px; border-radius:14px; font-size:16px; }
+  .pair small { color:var(--ink3); font-size:13px; }
 </style>
 </head>
 <body>
