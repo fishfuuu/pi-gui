@@ -110,6 +110,15 @@ with that window or with the app. The token is kept as a SHA-256 hash; the audit
 (`~/Library/Application Support/pi-gui/mobile-audit.log`) records pairing and streams,
 never message text, and rotates at 1 MiB keeping three files.
 
+Serving on this machine uses plain HTTP over the tailnet because the tailnet has no
+HTTPS certificate (`CertDomains: None`), and WireGuard already encrypts the hop:
+
+```
+/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --http=80 47615
+# then, with access enabled in the app:  http://<machine>.<tailnet>.ts.net/
+/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --http=80 off
+```
+
 Enabling refuses when `tailscale serve status` reports any funnel rule (including
 shapes it does not understand), and refuses when the status cannot be read. The
 fixture used by tests is only honoured when `PI_APP_TEST_LANE` is set *and* the build
