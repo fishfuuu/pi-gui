@@ -759,7 +759,7 @@ export interface MobileAccessState {
   readonly expiresAt?: string;
 }
 
-export type MobileAccessAction = "status" | "enable" | "disable" | "revoke";
+export type MobileAccessAction = "status" | "enable" | "disable" | "revoke" | "reissue";
 
 export interface PiDesktopApi {
   platform: NodeJS.Platform;

@@ -74,6 +74,8 @@ export interface MobileAccess {
   /** Scoped to the asking window: another window never sees this grant's code. */
   status(owner?: MobileOwnerWindow): MobileAccessStatus;
   revoke(owner?: MobileOwnerWindow): Promise<MobileAccessStatus>;
+  /** Issues a fresh pairing code for the open grant, for when the old one expired unused. */
+  reissue(owner: MobileOwnerWindow): Promise<MobileAccessStatus>;
   /** Called by the window's teardown and by `before-quit`. */
   close(): Promise<void>;
 }
@@ -249,6 +251,13 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     return { enabled: false };
   }
 
+  async function reissue(owner: MobileOwnerWindow): Promise<MobileAccessStatus> {
+    // The code belongs to whoever owns the grant; anyone else gets the bare status.
+    if (!server || owner !== ownerWindow) return currentStatus(owner);
+    pairing = { code: randomCode(), issuedAt: now() };
+    return currentStatus(owner);
+  }
+
   async function revoke(owner?: MobileOwnerWindow): Promise<MobileAccessStatus> {
     // Dropped synchronously: from here on the old token is worthless and any send that already
     // passed the gate sees a different generation and refuses.
@@ -265,6 +274,7 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     disable,
     status: currentStatus,
     revoke,
+    reissue,
     close: async () => {
       closed = true;
       await teardown();

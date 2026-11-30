@@ -103,6 +103,15 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   };
 
   const showPair = (on) => $("pair").classList.toggle("on", on);
+
+  // crypto.randomUUID only exists in a secure context, and this page is served over plain http
+  // inside the tailnet. getRandomValues works there, so the id is built from it instead.
+  function newRequestId() {
+    const bytes = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
   const note = (text) => {
     $("note").textContent = text;
   };
@@ -294,7 +303,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     // A retry keeps the text and its id, so the server can recognise the same attempt.
     if (!state.pending) {
       if (!typed || !state.sessionId) return;
-      state.pending = { text: typed, requestId: crypto.randomUUID() };
+      state.pending = { text: typed, requestId: newRequestId() };
     }
     input.value = "";
     input.style.height = "auto";

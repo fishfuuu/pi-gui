@@ -167,7 +167,24 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
               >
                 <span className="running-tasks__name">已开启 · 关闭</span>
                 <span className="running-tasks__meta">:{mobile.port}</span>
-                <span className="running-tasks__path">配对码 {mobile.code ?? "（已配对）"}</span>
+                <span className="running-tasks__path">
+                  配对码 {mobile.code ?? "（已配对）"}
+                  {mobile.code ? (
+                    <button
+                      type="button"
+                      className="running-tasks__reissue"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void window.piApp
+                          ?.mobileAccess?.("reissue")
+                          .then((next) => setMobile(next))
+                          .catch(() => undefined);
+                      }}
+                    >
+                      换码
+                    </button>
+                  ) : null}
+                </span>
               </button>
             ) : (
               <button

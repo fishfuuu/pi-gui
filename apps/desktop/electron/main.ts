@@ -1151,7 +1151,13 @@ app
       desktopIpc.mobileAccess,
       (raw): MobileAccessAction => {
         const action = (raw as { action?: unknown } | null)?.action;
-        if (action === "status" || action === "enable" || action === "disable" || action === "revoke") {
+        if (
+          action === "status" ||
+          action === "enable" ||
+          action === "disable" ||
+          action === "revoke" ||
+          action === "reissue"
+        ) {
           return action;
         }
         throw new Error("unknown mobile access action");
@@ -1165,7 +1171,9 @@ app
             ? access.disable()
             : action === "revoke"
               ? access.revoke(request.contents)
-              : access.status(request.contents);
+              : action === "reissue"
+                ? access.reissue(request.contents)
+                : access.status(request.contents);
       },
     );
     themeManager.setMode(store.snapshot().themeMode);
