@@ -25,6 +25,8 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
       --shadow:0 1px 2px rgb(0 0 0 / 40%), 0 10px 28px rgb(0 0 0 / 35%); }
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  /* Component rules below set display, which outranks the browser's [hidden] default. */
+  [hidden] { display:none !important; }
   html,body { margin:0; height:100%; }
   body { background:var(--bg); color:var(--ink); height:100dvh; display:flex; flex-direction:column;
     font:16.5px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;

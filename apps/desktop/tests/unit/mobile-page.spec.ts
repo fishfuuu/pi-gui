@@ -44,6 +44,9 @@ test("the page sends from an insecure origin", async ({ page }) => {
   await page.goto("http://127.0.0.1:8000/");
 
   await expect(page.getByText("hello")).toBeVisible({ timeout: 10_000 });
+  // Component styles must not outrank the hidden attribute: these are gone until they mean something.
+  await expect(page.locator("#preview")).toBeHidden();
+  await expect(page.locator("#working")).toBeHidden();
   await page.locator("#input").fill("从手机发的一句话");
   const send = page.locator("#send");
   await expect(send).toBeEnabled({ timeout: 5_000 });

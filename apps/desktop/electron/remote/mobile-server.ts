@@ -273,6 +273,7 @@ export async function startMobileServer(input: {
     }
     const route = matchRoute(request.method ?? "GET", url.pathname);
     if (!route) {
+      app.audit(`${now()} loopback unknown ${request.method ?? "GET"} ${url.pathname.slice(0, 120)}`);
       respond(response, 404, { error: "not-found" });
       return;
     }
@@ -368,6 +369,7 @@ export async function startMobileServer(input: {
     if (route.name === "image") {
       const target = app.bootstrap();
       if (!target || target.sessionId !== route.params.sessionId) {
+        app.audit(`${now()} loopback image stale target=${target?.sessionId ?? "none"}`);
         respond(response, 409, { error: "stale-selection" });
         return;
       }
