@@ -10,6 +10,8 @@ export interface MobileRow {
   readonly id: string;
   readonly position: number;
   readonly role: "user" | "assistant" | "tool";
+  /** Rendered, escaped HTML for text rows; the phone inserts it as markup. */
+  readonly html?: string;
   readonly text?: string;
   readonly category?: "command" | "read" | "write" | "search" | "delegate" | "other";
   readonly label?: string;
@@ -21,6 +23,70 @@ export interface MobileSession {
   readonly workspaceName: string;
   readonly status: string;
   readonly runningSince?: string;
+}
+
+/**
+ * A deliberately small markdown renderer for the phone: fenced code, headings, lists, tables as a
+ * monospace block, bold, italics and inline code. Every character of the input is escaped before any
+ * tag is added, so a transcript line cannot become markup or a script.
+ */
+export function renderPhoneMarkdown(text: string): string {
+  const escape = (value: string) =>
+    value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inline = (value: string) =>
+    escape(value)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
+    if (line.trimStart().startsWith("```")) {
+      const body: string[] = [];
+      index += 1;
+      while (index < lines.length && !(lines[index] ?? "").trimStart().startsWith("```")) {
+        body.push(lines[index] ?? "");
+        index += 1;
+      }
+      index += 1;
+      out.push(`<pre class="md-code">${escape(body.join("\n"))}</pre>`);
+      continue;
+    }
+    if (line.trimStart().startsWith("|")) {
+      const body: string[] = [];
+      while (index < lines.length && (lines[index] ?? "").trimStart().startsWith("|")) {
+        body.push(lines[index] ?? "");
+        index += 1;
+      }
+      out.push(`<pre class="md-table">${escape(body.join("\n"))}</pre>`);
+      continue;
+    }
+    const heading = /^#{1,6}\s+(.*)$/.exec(line);
+    if (heading) {
+      out.push(`<h3 class="md-h">${inline(heading[1] ?? "")}</h3>`);
+      index += 1;
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items: string[] = [];
+      while (index < lines.length && /^\s*[-*]\s+/.test(lines[index] ?? "")) {
+        items.push((lines[index] ?? "").replace(/^\s*[-*]\s+/, ""));
+        index += 1;
+      }
+      out.push(`<ul class="md-list">${items.map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`);
+      continue;
+    }
+    if (line.trim().length === 0) {
+      index += 1;
+      continue;
+    }
+    out.push(`<p class="md-p">${inline(line)}</p>`);
+    index += 1;
+  }
+  return out.join("");
 }
 
 /**
@@ -347,22 +413,39 @@ export function toMobileRows(items: readonly ProjectableTranscriptItem[]): reado
     rows.push({ ...row, position: rows.length + 1 });
   };
 
+  // Consecutive tool calls are one line: a dozen file reads should not push the reply off screen.
+  let pendingTools: { category: NonNullable<MobileRow["category"]>; label: string }[] = [];
+  const flushTools = () => {
+    if (pendingTools.length === 0) return;
+    const first = pendingTools[0];
+    push({
+      id: `t${rows.length + 1}`,
+      role: "tool",
+      category: first?.category ?? "other",
+      label:
+        pendingTools.length === 1
+          ? (first?.label ?? "使用了工具")
+          : `${first?.label ?? "使用了工具"} 等 ${pendingTools.length} 步`,
+    });
+    pendingTools = [];
+  };
+
   for (const item of items) {
     if (item.kind === "tool") {
       const known = typeof item.toolName === "string" ? TOOL_LABELS[item.toolName] : undefined;
-      push({
-        id: `t${rows.length + 1}`,
-        role: "tool",
+      pendingTools.push({
         category: known?.category ?? "other",
         label: known?.label ?? "使用了工具",
       });
       continue;
     }
+    flushTools();
     if (item.kind !== "message") continue;
     if (item.role !== "user" && item.role !== "assistant") continue;
     const text = typeof item.text === "string" ? item.text.trim() : "";
     if (text.length === 0) continue;
-    push({ id: `m${rows.length + 1}`, role: item.role, text });
+    push({ id: `m${rows.length + 1}`, role: item.role, text, html: renderPhoneMarkdown(text) });
   }
+  flushTools();
   return rows;
 }

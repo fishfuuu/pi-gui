@@ -35,7 +35,14 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   main { flex:1; overflow-y:auto; overscroll-behavior:contain; padding:14px 16px 8px; display:flex; flex-direction:column; gap:10px; }
   .row--user { align-self:flex-end; max-width:84%; padding:10px 14px; background:var(--chip);
     border-radius:20px 20px 6px 20px; font-size:17px; }
-  .prose { font-size:17px; line-height:1.62; white-space:pre-wrap; word-break:break-word; }
+  .prose { font-size:17px; line-height:1.62; word-break:break-word; }
+  .prose p, .prose h3 { margin:0 0 10px; }
+  .prose h3 { font-size:17px; font-weight:600; }
+  .prose ul { margin:0 0 10px; padding-left:22px; }
+  .prose code { font-size:15px; padding:1px 5px; border-radius:6px; background:var(--chip); }
+  .prose pre { margin:0 0 10px; padding:12px 14px; border-radius:14px; background:var(--chip);
+    overflow-x:auto; font-size:14px; line-height:1.5; }
+  .prose pre code { padding:0; background:none; font-size:inherit; }
   .act { color:var(--ink2); font-size:15px; }
   .act b { color:var(--ink3); font-weight:400; }
   .working { display:flex; justify-content:center; padding:6px 0 10px; }
@@ -161,7 +168,9 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     const item = event.row;
     const node = nodeFor(item.id);
     node.className = item.role === "user" ? "row--user" : item.role === "tool" ? "act" : "prose";
-    node.textContent = item.role === "tool" ? item.label || "使用了工具" : item.text || "";
+    if (item.role === "tool") node.textContent = item.label || "使用了工具";
+    else if (typeof item.html === "string") node.innerHTML = item.html;
+    else node.textContent = item.text || "";
   }
 
   function renderQueued(snapshot) {

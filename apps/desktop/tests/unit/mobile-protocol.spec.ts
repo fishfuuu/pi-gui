@@ -225,21 +225,10 @@ test.describe("rows for the phone", () => {
       { kind: "tool", toolName: "mystery" },
     ]);
 
-    expect(rows.map((row) => row.role)).toEqual([
-      "user",
-      "assistant",
-      "tool",
-      "tool",
-      "tool",
-      "tool",
-    ]);
-    expect(rows.map((row) => row.position)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(rows.map((row) => row.label).filter(Boolean)).toEqual([
-      "运行了命令",
-      "读取了文件",
-      "委派了子任务",
-      "使用了工具",
-    ]);
+    // One line for the run of tool calls, so a busy reply cannot push itself off the screen.
+    expect(rows.map((row) => row.role)).toEqual(["user", "assistant", "tool"]);
+    expect(rows.map((row) => row.position)).toEqual([1, 2, 3]);
+    expect(rows[2]?.label).toBe("运行了命令 等 4 步");
   });
 
   test("tool input, tool output and summaries never become rows", () => {
@@ -297,4 +286,39 @@ test("a long title and multibyte rows still fit one frame", () => {
   expect(snapshot.truncated).toBe(true);
   const frame = JSON.stringify({ type: "snapshot", snapshot });
   expect(Buffer.byteLength(frame)).toBeLessThanOrEqual(192 * 1024 + 64);
+});
+
+test.describe("markdown for the phone", () => {
+  test("renders code, bold, lists and tables without letting markup through", async () => {
+    const { renderPhoneMarkdown } = await import("../../electron/remote/mobile-protocol");
+    const html = renderPhoneMarkdown(
+      ["## 标题", "**重点** 和 `代码`", "- 一", "- 二", "```ts", "const a = 1;", "```", "| a | b |"].join("\n"),
+    );
+    expect(html).toContain("<h3");
+    expect(html).toContain("<strong>重点</strong>");
+    expect(html).toContain("<code>代码</code>");
+    expect(html).toContain("<li>一</li>");
+    expect(html).toContain('class="md-code"');
+    expect(html).toContain("const a = 1;");
+    expect(html).toContain('class="md-table"');
+  });
+
+  test("a transcript line cannot become markup or a script", async () => {
+    const { renderPhoneMarkdown } = await import("../../electron/remote/mobile-protocol");
+    const html = renderPhoneMarkdown('<img src=x onerror="alert(1)"> 与 **粗** 与 ```\n<script>bad()</script>\n```');
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<script");
+    expect(html).toContain("&lt;img");
+    expect(html).toContain("<strong>粗</strong>");
+  });
+
+  test("consecutive tool calls become one line", () => {
+    const rows = toMobileRows([
+      { kind: "tool", toolName: "read" },
+      { kind: "tool", toolName: "read" },
+      { kind: "tool", toolName: "grep" },
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.label).toBe("读取了文件 等 3 步");
+  });
 });
