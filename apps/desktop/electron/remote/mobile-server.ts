@@ -209,6 +209,7 @@ export async function startMobileServer(input: {
       const text = typeof body?.text === "string" ? body.text : "";
       const requestId = typeof body?.requestId === "string" ? body.requestId : "";
       if (text.trim().length === 0 || requestId.length === 0) {
+        app.audit(`${now()} loopback message ${target.sessionId} bad-request`);
         respond(response, 400, { error: "bad-request" });
         return;
       }
@@ -219,6 +220,7 @@ export async function startMobileServer(input: {
       }
       // Re-read after the body: the grant may have been revoked or retargeted while it arrived.
       if (!app.tokenValid(token)) {
+        app.audit(`${now()} loopback message ${target.sessionId} revoked`);
         respond(response, 401, { error: "revoked" });
         return;
       }
@@ -227,6 +229,7 @@ export async function startMobileServer(input: {
         respond(response, 409, { error: "stale-selection" });
         return;
       }
+      app.audit(`${now()} loopback message ${target.sessionId} ${Buffer.byteLength(text)}B start`);
       const begun = beginSend(ledger, {
         requestId,
         scope: `${target.workspaceId}:${target.sessionId}`,
@@ -238,6 +241,7 @@ export async function startMobileServer(input: {
           ),
       });
       if (begun.kind === "conflict") {
+        app.audit(`${now()} loopback message ${target.sessionId} conflict`);
         respond(response, 409, { error: "request-id-reused" });
         return;
       }
