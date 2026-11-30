@@ -31,6 +31,11 @@ async function deps(over: Partial<MobileAccessDeps> = {}) {
         };
       },
     }),
+    threads: () => [
+      { workspaceId: "w1", sessionId: "s1", title: "A", workspaceName: "wealth-lab", status: "idle", updatedAt: "" },
+      { workspaceId: "w1", sessionId: "s2", title: "B", workspaceName: "wealth-lab", status: "idle", updatedAt: "" },
+    ],
+    createThread: async () => ({ workspaceId: "w1", sessionId: "s3" }),
     snapshot: () => facts,
     subscribe: () => () => undefined,
     writeFile: (path, data, mode) => writeFile(path, data, { mode }),
@@ -156,4 +161,51 @@ test("a window that only raced the enable never receives the code", async () => 
   } finally {
     await access.close();
   }
+});
+
+
+test("the phone moves through threads without moving the window", async () => {
+  const { deps: port } = await deps();
+  const access = createMobileAccess(port);
+  const status = await access.enable();
+  const base = `http://127.0.0.1:${status.port}`;
+  const paired = await fetch(`${base}/api/pair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: status.code }),
+  });
+  const token = ((await paired.json()) as { token: string }).token;
+  const auth = { authorization: `Bearer ${token}` };
+
+  const read = async () => ((await (await fetch(`${base}/api/bootstrap`, { headers: auth })).json()) as { sessionId: string }).sessionId;
+  const listed = (await (await fetch(`${base}/api/threads`, { headers: auth })).json()) as {
+    threads: { sessionId: string }[];
+  };
+
+  // It starts where the window is, then follows only its own requests.
+  expect(await read()).toBe("s1");
+  expect(listed.threads.map((thread) => thread.sessionId)).toEqual(["s1", "s2"]);
+
+  const opened = await fetch(`${base}/api/target`, {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ sessionId: "s2" }),
+  });
+  expect(opened.status).toBe(200);
+  expect(await read()).toBe("s2");
+
+  // A thread the phone cannot see is refused, and the target stays where it was.
+  const rejected = await fetch(`${base}/api/target`, {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ sessionId: "nope" }),
+  });
+  expect(rejected.status).toBe(404);
+  expect(await read()).toBe("s2");
+
+  const created = await fetch(`${base}/api/threads`, { method: "POST", headers: auth });
+  expect(((await created.json()) as { sessionId: string }).sessionId).toBe("s3");
+  expect(await read()).toBe("s3");
+
+  await access.close();
 });
