@@ -1523,3 +1523,11 @@
 .message__code-copy:hover {
   background: var(--overlay-hover);
 }
+
+/* The idle badge reads as a name, not a count, so the phone entry can be found. */
+.running-tasks__count--label {
+  width: auto;
+  padding: 0 6px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}

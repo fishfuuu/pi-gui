@@ -107,7 +107,12 @@ export function RunningTasksBadge({ target }: { readonly target?: SessionRef }) 
         onClick={() => setOpen((value) => !value)}
       >
         {runningCount > 0 ? <span className="running-tasks__dot" aria-hidden="true" /> : null}
-        <span className="running-tasks__count">{runningCount}</span>
+        {/* An empty thread shows the phone entry by name: a lone "0" tells nobody what it opens. */}
+        {runningCount === 0 && runs.length === 0 && !mobile?.enabled ? (
+          <span className="running-tasks__count running-tasks__count--label">手机</span>
+        ) : (
+          <span className="running-tasks__count">{runningCount}</span>
+        )}
       </button>
       {open && transcript ? (
         <section className="running-tasks__detail" data-testid="subagent-transcript">
