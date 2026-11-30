@@ -131,6 +131,7 @@ export interface RouteMatch {
     | "bootstrap"
     | "stream"
     | "message"
+    | "image"
     | "threads"
     | "threads-new"
     | "target"
@@ -186,6 +187,8 @@ export function matchRoute(method: string, path: string): RouteMatch | null {
   if (upper === "GET" && path === "/api/threads") return { name: "threads", params: {} };
   if (upper === "POST" && path === "/api/threads") return { name: "threads-new", params: {} };
   if (upper === "POST" && path === "/api/target") return { name: "target", params: {} };
+  const image = /^\/api\/session\/([^/]+)\/image$/.exec(path);
+  if (upper === "POST" && image) return { name: "image", params: { sessionId: image[1] } };
   const message = /^\/api\/session\/([^/]+)\/message$/.exec(path);
   if (upper === "POST" && message?.[1] && SESSION_ID.test(message[1])) {
     return { name: "message", params: { sessionId: message[1] } };

@@ -58,6 +58,14 @@ export interface MobileAccessDeps {
     }) => Promise<void>;
     readonly send: (payload: { title: string; body: string }) => Promise<number>;
   };
+  readonly sendImage: (input: {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly data: string;
+    readonly name: string;
+    readonly mimeType: string;
+    readonly text: string;
+  }) => Promise<SendOutcome>;
   readonly snapshot: (target: {
     readonly workspaceId: string;
     readonly sessionId: string;
@@ -258,6 +266,7 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
         }
         return deps.send(input);
       },
+      sendImage: (input) => deps.sendImage(input),
       subscribe: (listener) => deps.subscribe(listener),
       ...(deps.push ? { push: deps.push } : {}),
       audit: (line) => {

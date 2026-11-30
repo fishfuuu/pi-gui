@@ -1144,6 +1144,12 @@ app
           { workspaceId: input.workspaceId, sessionId: input.sessionId },
           input.text,
         ),
+      sendImage: (input) =>
+        store!.mobileSendImage(
+          { workspaceId: input.workspaceId, sessionId: input.sessionId },
+          { data: input.data, name: input.name, mimeType: input.mimeType },
+          input.text,
+        ),
       threads: () => store!.mobileThreads(),
       createThread: async (fallbackWorkspaceId) => store!.mobileCreateThread(fallbackWorkspaceId),
       snapshot: (target) => store!.mobileSnapshot(target),

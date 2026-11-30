@@ -92,6 +92,11 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   button[disabled] { background:var(--chip); color:var(--ink3); }
   .ghost { width:auto; height:30px; padding:0 12px; background:var(--chip); color:var(--ink2);
     font-size:13px; }
+  .attach { width:34px; height:34px; padding:0; font-size:19px; line-height:1; background:var(--chip);
+    color:var(--ink2); flex:none; }
+  .attach-preview { display:flex; align-items:center; gap:10px; margin:0 4px 8px; padding:8px;
+    background:var(--card); border:.5px solid var(--hair); border-radius:16px; box-shadow:var(--shadow); }
+  .attach-preview img { width:56px; height:56px; object-fit:cover; border-radius:10px; }
   .note { margin:8px 6px 0; font-size:12.5px; color:var(--ink3); min-height:16px; }
 
   .sheet { position:fixed; inset:0; z-index:20; display:none; align-items:flex-end;
@@ -132,7 +137,13 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
 <div class="working" id="working" hidden><div class="pill"><span id="workingText">Working</span></div></div>
 <footer>
   <ul class="queued" id="queued" hidden></ul>
-  <form id="composer">
+  <div class="attach-preview" id="preview" hidden>
+  <img id="preview-img" alt="" />
+  <button class="ghost" id="preview-clear" type="button">移除</button>
+</div>
+<form id="composer">
+    <button class="ghost attach" id="attach" type="button" aria-label="添加图片">＋</button>
+    <input id="file" type="file" accept="image/*" hidden />
     <textarea id="input" rows="1" placeholder="Ask anything"></textarea>
     <button id="send" type="submit" aria-label="发送" disabled>↑</button>
   </form>
@@ -175,6 +186,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     retryTimer: 0,
     backoff: 1200,
     pending: null,
+    attachment: null,
   };
 
   const showPair = (on) => $("pair").classList.toggle("on", on);
@@ -480,8 +492,79 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     sendButton.disabled = input.value.trim().length === 0;
   });
 
+  const readAsBase64 = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+      reader.onerror = () => reject(new Error("read-failed"));
+      reader.readAsDataURL(file);
+    });
+
+  $("attach").addEventListener("click", () => $("file").click());
+  $("preview-clear").addEventListener("click", () => {
+    state.attachment = null;
+    $("file").value = "";
+    $("preview").hidden = true;
+    sendButton.disabled = input.value.trim().length === 0;
+  });
+  $("file").addEventListener("change", async () => {
+    const file = ($("file").files || [])[0];
+    if (!file) return;
+    if (String(file.type || "").indexOf("image/") !== 0) {
+      note("只能发图片");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      note("图片超过 10 MB，发不出去");
+      $("file").value = "";
+      return;
+    }
+    try {
+      const data = await readAsBase64(file);
+      state.attachment = {
+        data,
+        mimeType: file.type || "image/jpeg",
+        name: file.name || "screenshot",
+      };
+      $("preview-img").src = "data:" + state.attachment.mimeType + ";base64," + data;
+      $("preview").hidden = false;
+      sendButton.disabled = false;
+      note("");
+    } catch (error) {
+      note("这张图读不出来");
+    }
+  });
+
   $("composer").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (state.attachment && state.sessionId) {
+      const attachment = state.attachment;
+      const caption = input.value.trim();
+      sendButton.disabled = true;
+      input.value = "";
+      input.style.height = "auto";
+      const posted = await api(
+        "/api/session/" + encodeURIComponent(state.sessionId) + "/image",
+        { method: "POST", body: JSON.stringify({ ...attachment, text: caption }) },
+      ).catch(() => null);
+      if (!posted || !posted.ok) {
+        input.value = caption;
+        sendButton.disabled = false;
+        note(
+          posted && posted.status === 413
+            ? "图片太大，发不出去"
+            : posted && posted.status === 415
+              ? "这个格式发不了，换成截图试试"
+              : "图片没发出去，原文已留住",
+        );
+        return;
+      }
+      state.attachment = null;
+      $("file").value = "";
+      $("preview").hidden = true;
+      note("已发送");
+      return;
+    }
     const typed = input.value.trim();
     // A retry keeps the text and its id, so the server can recognise the same attempt.
     if (!state.pending) {

@@ -209,3 +209,52 @@ test("the phone moves through threads without moving the window", async () => {
 
   await access.close();
 });
+
+
+test("a phone screenshot goes to the driver, and bad ones are refused", async () => {
+  const seen: { mimeType: string; bytes: number; text: string }[] = [];
+  const { deps: port } = await deps({
+    sendImage: async (input) => {
+      seen.push({ mimeType: input.mimeType, bytes: input.data.length, text: input.text });
+      return { accepted: true, outcome: "accepted" };
+    },
+  });
+  const access = createMobileAccess(port);
+  const status = await access.enable();
+  const base = `http://127.0.0.1:${status.port}`;
+  const paired = await fetch(`${base}/api/pair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: status.code }),
+  });
+  const token = ((await paired.json()) as { token: string }).token;
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+  const ok = await fetch(`${base}/api/session/s1/image`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ data: "aGVsbG8=", mimeType: "image/png", name: "shot.png", text: "看这个" }),
+  });
+  expect(ok.status).toBe(200);
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.mimeType).toBe("image/png");
+  expect(seen[0]?.text).toBe("看这个");
+
+  const wrongType = await fetch(`${base}/api/session/s1/image`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ data: "aGVsbG8=", mimeType: "application/pdf" }),
+  });
+  expect(wrongType.status).toBe(415);
+
+  const tooBig = await fetch(`${base}/api/session/s1/image`, {
+    method: "POST",
+    headers,
+    // 14 Mi characters decode to ~10.5 MB, just past the limit.
+    body: JSON.stringify({ data: "A".repeat(14 * 1024 * 1024), mimeType: "image/png" }),
+  });
+  expect(tooBig.status).toBe(413);
+  expect(seen).toHaveLength(1);
+
+  await access.close();
+});

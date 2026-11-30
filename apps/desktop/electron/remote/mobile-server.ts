@@ -60,6 +60,15 @@ export interface MobileAppPort {
     readonly sessionId: string;
     readonly text: string;
   }): Promise<SendOutcome>;
+  /** One screenshot (base64) with an optional caption; the caller has already checked its limits. */
+  sendImage(input: {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly data: string;
+    readonly name: string;
+    readonly mimeType: string;
+    readonly text: string;
+  }): Promise<SendOutcome>;
   /** Transcript changes for the current target, as they happen. */
   subscribe(listener: () => void): () => void;
   audit(line: string): void;
@@ -107,6 +116,17 @@ const MOBILE_MANIFEST = JSON.stringify({
 });
 
 const MAX_BODY = 64 * 1024;
+/** A 10 MB screenshot is ~13.4 MB of base64, and the envelope is small. */
+const MAX_IMAGE_BODY = 16 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
 const HEARTBEAT_MS = 15_000;
 const MAX_BACKLOG_BYTES = 512 * 1024;
 
@@ -345,6 +365,52 @@ export async function startMobileServer(input: {
       return;
     }
 
+    if (route.name === "image") {
+      const target = app.bootstrap();
+      if (!target || target.sessionId !== route.params.sessionId) {
+        respond(response, 409, { error: "stale-selection" });
+        return;
+      }
+      const body = await readJson(request, MAX_IMAGE_BODY);
+      const data = typeof body?.data === "string" ? body.data : "";
+      const mimeType = typeof body?.mimeType === "string" ? body.mimeType : "";
+      const name = typeof body?.name === "string" && body.name.length > 0 ? body.name : "screenshot";
+      const text = typeof body?.text === "string" ? body.text : "";
+      if (!IMAGE_TYPES.has(mimeType)) {
+        app.audit(`${now()} loopback image ${target.sessionId} unsupported`);
+        respond(response, 415, { error: "unsupported-image" });
+        return;
+      }
+      const bytes = Math.floor((data.length * 3) / 4);
+      if (bytes === 0 || bytes > MAX_IMAGE_BYTES) {
+        app.audit(`${now()} loopback image ${target.sessionId} too-large ${bytes}`);
+        respond(response, 413, { error: "image-too-large", limitBytes: MAX_IMAGE_BYTES });
+        return;
+      }
+      if (!app.tokenValid(token) || app.bootstrap()?.sessionId !== target.sessionId) {
+        respond(response, 409, { error: "stale-selection" });
+        return;
+      }
+      app.audit(`${now()} loopback image ${target.sessionId} ${bytes}B start`);
+      const outcome = await app
+        .sendImage({
+          workspaceId: target.workspaceId,
+          sessionId: target.sessionId,
+          data,
+          name,
+          mimeType,
+          text,
+        })
+        .catch(() => null);
+      app.audit(`${now()} loopback image ${target.sessionId} ${outcome?.outcome ?? "failed"}`);
+      if (!outcome) {
+        respond(response, 502, { error: "send-failed" });
+        return;
+      }
+      respond(response, 200, { accepted: outcome.accepted, outcome: outcome.outcome });
+      return;
+    }
+
     if (route.name === "message") {
       const target = app.bootstrap();
       if (!target || target.sessionId !== route.params.sessionId) {
@@ -498,12 +564,15 @@ export async function startMobileServer(input: {
   };
 }
 
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown> | null> {
+async function readJson(
+  request: IncomingMessage,
+  limit = MAX_BODY,
+): Promise<Record<string, unknown> | null> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) return null;
+    if (size > limit) return null;
     chunks.push(chunk as Buffer);
   }
   if (chunks.length === 0) return null;

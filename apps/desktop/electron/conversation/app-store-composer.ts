@@ -12,6 +12,7 @@ import type {
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
+import type { ComposerImageAttachment } from "../../contracts/desktop-state";
 import {
   formatSessionConfigStatus,
   composerSubmitNeedsSenderView,
@@ -178,6 +179,12 @@ export interface ConversationOwner {
     attachments: readonly ComposerAttachment[],
     options?: { readonly deliverAs?: "steer" | "followUp"; readonly allowCommands?: boolean },
   ): Promise<DesktopAppState>;
+  /** One screenshot with an optional caption, through the same submit path as the composer. */
+  sendImageMessage(
+    sessionRef: SessionRef,
+    image: { readonly data: string; readonly name: string; readonly mimeType: string },
+    text: string,
+  ): Promise<"accepted" | "queued">;
   setSessionModel(
     target: WorkspaceSessionTarget,
     provider: string,
@@ -228,6 +235,7 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
             store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)),
           )
         : text.trimStart().startsWith("/"),
+    sendImageMessage: (sessionRef, image, text) => sendImageMessage(store, sessionRef, image, text),
     submitComposerToSession: (sessionRef, text, attachments, options) =>
       submitComposerToSession(store, sessionRef, text, attachments, options),
     setSessionModel: (target, provider, modelId) =>
@@ -1109,4 +1117,26 @@ function finishSessionChange(
   const snapshot = store.emit();
   store.publishSelectedTranscriptFor(sessionRef);
   return snapshot;
+}
+
+
+/**
+ * A phone screenshot: one image, an optional caption, and the desktop's own submit path.
+ * The attachment is built here so the caller never assembles a `ComposerImageAttachment` itself.
+ */
+export async function sendImageMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  image: { readonly data: string; readonly mimeType: string; readonly name: string },
+  text: string,
+): Promise<"accepted" | "queued"> {
+  const attachment: ComposerImageAttachment = {
+    id: `phone-image-${Date.now()}`,
+    kind: "image",
+    name: image.name,
+    mimeType: image.mimeType,
+    data: image.data,
+  };
+  await submitComposerToSession(store, sessionRef, text, [attachment], {});
+  return "accepted";
 }

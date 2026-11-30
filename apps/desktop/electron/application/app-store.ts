@@ -1228,6 +1228,17 @@ export class DesktopAppStore {
     return created ? { workspaceId, sessionId: created.id } : null;
   }
 
+  /** A phone screenshot, submitted through the same composer path as the desktop's own attachments. */
+  async mobileSendImage(
+    target: { readonly workspaceId: string; readonly sessionId: string },
+    image: { readonly data: string; readonly name: string; readonly mimeType: string },
+    text: string,
+  ): Promise<{ readonly accepted: boolean; readonly outcome: "accepted" | "queued" }> {
+    const sessionRef = { workspaceId: target.workspaceId, sessionId: target.sessionId };
+    const outcome = await this.conversationOwner.sendImageMessage(sessionRef, image, text);
+    return { accepted: true, outcome };
+  }
+
   /** A phone message: text only, queued or prompted like any other, but it keeps the desktop draft. */
   async mobileSendMessage(
     target: { readonly workspaceId: string; readonly sessionId: string },
