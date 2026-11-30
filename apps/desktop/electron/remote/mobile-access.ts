@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { startMobileServer, type MobileAppPort, type MobileServer } from "./mobile-server";
+import type { WorkspaceSessionTarget } from "../../contracts/desktop-state";
 import {
   auditLine,
   parseServeStatus,
@@ -37,6 +38,17 @@ export interface MobileAccessDeps {
     readonly sessionId: string;
     readonly text: string;
   }) => Promise<SendOutcome>;
+  /** Threads the phone may open. */
+  readonly threads: () => readonly {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly title: string;
+    readonly workspaceName: string;
+    readonly status: string;
+    readonly updatedAt: string;
+  }[];
+  /** Creates a real thread, or null when no workspace is available. */
+  readonly createThread: (fallbackWorkspaceId?: string) => Promise<WorkspaceSessionTarget | null>;
   readonly snapshot: (target: {
     readonly workspaceId: string;
     readonly sessionId: string;
@@ -103,6 +115,8 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
   let enabling: Promise<MobileAccessStatus> | null = null;
   let closed = false;
   let ownerWindow: MobileOwnerWindow | null = null;
+  /** Where the phone is looking. It starts at the window's selection and then moves only on request. */
+  let phoneTarget: WorkspaceSessionTarget | null = null;
 
   const tokenPath = `${deps.configDir}/${TOKEN_FILE}`;
   const auditPath = `${deps.configDir}/${AUDIT_FILE}`;
@@ -136,6 +150,7 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
     releaseWindow?.();
     releaseWindow = null;
     ownerWindow = null;
+    phoneTarget = null;
     await listening?.close().catch(() => undefined);
   }
 
@@ -194,8 +209,20 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
         return issued;
       },
       tokenValid: (candidate) => generation === mine && token !== null && candidate === token,
+      threads: () => deps.threads(),
+      selectThread: (sessionId) => {
+        const found = deps.threads().find((thread) => thread.sessionId === sessionId);
+        if (!found) return null;
+        phoneTarget = { workspaceId: found.workspaceId, sessionId: found.sessionId };
+        return { ...phoneTarget, generation: `g${mine}` };
+      },
+      createThread: async (fallbackWorkspaceId) => {
+        const created = await deps.createThread(fallbackWorkspaceId);
+        if (created) phoneTarget = created;
+        return created;
+      },
       bootstrap: () => {
-        const target = claimed.selection();
+        const target = phoneTarget ?? claimed.selection();
         return target ? { ...target, generation: `g${mine}` } : null;
       },
       snapshot: (target) => {

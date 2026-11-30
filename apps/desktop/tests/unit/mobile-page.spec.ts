@@ -55,3 +55,55 @@ test("the page sends from an insecure origin", async ({ page }) => {
   expect(posts[0]?.body).toMatch(/"requestId":"[0-9a-f]{32}"/);
   expect(errors).toEqual([]);
 });
+
+test("the phone can open another thread without touching the desktop", async ({ page }) => {
+  const targets: string[] = [];
+  const created: number[] = [];
+  await page.addInitScript(() => {
+    window.localStorage.setItem("pi-gui-token", "t".repeat(64));
+  });
+  await page.route("http://127.0.0.1:8000/", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: MOBILE_PAGE_HTML }),
+  );
+  await page.route("**/api/stream", (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "application/x-ndjson" },
+      body: `${JSON.stringify(snapshot)}\n`,
+    }),
+  );
+  await page.route("**/api/threads", async (route) => {
+    if (route.request().method() === "POST") {
+      created.push(1);
+      await route.fulfill({ status: 200, body: JSON.stringify({ workspaceId: "w1", sessionId: "s9" }) });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      body: JSON.stringify({
+        threads: [
+          { workspaceId: "w1", sessionId: "s1", title: "Phone target", workspaceName: "wealth-lab", status: "idle", updatedAt: "" },
+          { workspaceId: "w1", sessionId: "s2", title: "另一个线程", workspaceName: "wealth-lab", status: "running", updatedAt: "" },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/target", async (route) => {
+    targets.push(route.request().postData() ?? "");
+    await route.fulfill({ status: 200, body: JSON.stringify({ workspaceId: "w1", sessionId: "s2", generation: "g2" }) });
+  });
+
+  await page.goto("http://127.0.0.1:8000/");
+  await expect(page.getByText("hello")).toBeVisible({ timeout: 10_000 });
+
+  await page.locator("#threads-btn").click();
+  await expect(page.getByText("另一个线程")).toBeVisible();
+  await page.getByText("另一个线程").click();
+  await expect.poll(() => targets.length, { timeout: 10_000 }).toBe(1);
+  expect(targets[0]).toContain('"s2"');
+
+  await page.goto("http://127.0.0.1:8000/");
+  await page.locator("#threads-btn").click();
+  await page.locator("#sheet-new").click();
+  await expect.poll(() => created.length, { timeout: 10_000 }).toBe(1);
+});

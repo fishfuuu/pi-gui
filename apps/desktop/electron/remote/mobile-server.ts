@@ -32,6 +32,25 @@ export interface MobileAppPort {
     readonly sessionId: string;
     readonly generation: string;
   } | null;
+  /** Threads the phone may open; titles only, never bodies. */
+  threads(): readonly {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly title: string;
+    readonly workspaceName: string;
+    readonly status: string;
+    readonly updatedAt: string;
+  }[];
+  /** Opens a thread for this phone alone; the window keeps its own selection. */
+  selectThread(sessionId: string): {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly generation: string;
+  } | null;
+  /** Creates a real thread and makes it this phone's target. */
+  createThread(
+    fallbackWorkspaceId?: string,
+  ): Promise<{ readonly workspaceId: string; readonly sessionId: string } | null>;
   /** Snapshot for a target, or null when that target is no longer readable. */
   snapshot(target: { readonly workspaceId: string; readonly sessionId: string }): MobileSnapshot | null;
   /** Text only; the caller has already deduplicated it and re-checked the target. */
@@ -196,6 +215,40 @@ export async function startMobileServer(input: {
     if (route.name === "bootstrap") {
       const target = app.bootstrap();
       respond(response, target ? 200 : 409, target ? { ...target } : { error: "no-selection" });
+      return;
+    }
+
+    if (route.name === "threads") {
+      respond(response, 200, { threads: app.threads() });
+      return;
+    }
+
+    if (route.name === "target") {
+      const body = await readJson(request);
+      const wanted = typeof body?.sessionId === "string" ? body.sessionId : "";
+      if (!app.tokenValid(token)) {
+        respond(response, 401, { error: "revoked" });
+        return;
+      }
+      const opened = app.selectThread(wanted);
+      if (!opened) {
+        respond(response, 404, { error: "unknown-thread" });
+        return;
+      }
+      app.audit(`${now()} loopback target ${opened.sessionId}`);
+      respond(response, 200, { ...opened });
+      return;
+    }
+
+    if (route.name === "threads-new") {
+      const target = app.bootstrap();
+      const created = await app.createThread(target?.workspaceId);
+      if (!created) {
+        respond(response, 409, { error: "no-workspace" });
+        return;
+      }
+      app.audit(`${now()} loopback thread created ${created.sessionId}`);
+      respond(response, 200, { ...created });
       return;
     }
 

@@ -1188,6 +1188,46 @@ export class DesktopAppStore {
     };
   }
 
+  /** The threads a phone may open: titles and times only, never transcript bodies. */
+  mobileThreads(): {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly title: string;
+    readonly workspaceName: string;
+    readonly status: string;
+    readonly updatedAt: string;
+  }[] {
+    return this.state.workspaces.flatMap((workspace) =>
+      workspace.sessions
+        .filter((session) => !("archived" in session && session.archived === true))
+        .map((session) => ({
+          workspaceId: workspace.id,
+          sessionId: session.id,
+          title: session.title,
+          workspaceName: workspace.name,
+          status: session.status,
+          updatedAt: "updatedAt" in session ? String(session.updatedAt ?? "") : "",
+        })),
+    );
+  }
+
+  /** A real new thread, created the same way the desktop's own "new session" is. */
+  async mobileCreateThread(fallbackWorkspaceId?: string): Promise<WorkspaceSessionTarget | null> {
+    const workspaceId =
+      this.state.workspaces.find((workspace) => workspace.id === fallbackWorkspaceId)?.id ??
+      this.state.workspaces.find((workspace) => workspace.kind === "primary")?.id ??
+      this.state.workspaces[0]?.id;
+    if (!workspaceId) return null;
+    const before = new Set(
+      this.state.workspaces.find((workspace) => workspace.id === workspaceId)?.sessions.map((s) => s.id) ?? [],
+    );
+    await this.createSession({ workspaceId });
+    const created = this.state.workspaces
+      .find((workspace) => workspace.id === workspaceId)
+      ?.sessions.find((session) => !before.has(session.id));
+    return created ? { workspaceId, sessionId: created.id } : null;
+  }
+
   /** A phone message: text only, queued or prompted like any other, but it keeps the desktop draft. */
   async mobileSendMessage(
     target: { readonly workspaceId: string; readonly sessionId: string },

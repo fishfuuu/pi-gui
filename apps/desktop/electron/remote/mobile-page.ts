@@ -57,6 +57,19 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   .queued li { font-size:14px; color:var(--ink2); background:var(--chip); border-radius:12px; padding:8px 12px; }
   .queued li b { color:var(--ink3); font-weight:400; margin-right:6px; }
   .note { margin:6px 4px 0; font-size:13px; color:var(--ink3); min-height:18px; }
+  .ghost { width:auto; height:32px; padding:0 12px; background:var(--chip); color:var(--ink2);
+    font-size:13px; }
+  .sheet { position:fixed; inset:0; display:none; align-items:flex-end; background:rgb(0 0 0 / 32%); }
+  .sheet.on { display:flex; }
+  .sheet__panel { width:100%; max-height:76dvh; display:flex; flex-direction:column; gap:8px;
+    padding:14px 14px calc(14px + env(safe-area-inset-bottom)); background:var(--bg);
+    border-radius:20px 20px 0 0; }
+  .sheet__head { display:flex; align-items:center; gap:10px; }
+  .sheet__head strong { flex:1; font-size:16px; }
+  .sheet__list { list-style:none; margin:0; padding:0; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
+  .sheet__list li { padding:12px 14px; border-radius:14px; background:var(--chip); }
+  .sheet__list li small { display:block; margin-top:2px; font-size:12px; color:var(--ink3); }
+  .sheet__list li.on { outline:1.5px solid var(--accent); }
   .pair { position:fixed; inset:0; display:none; place-items:center; padding:24px; background:var(--bg); }
   .pair.on { display:grid; }
   .pair div { width:100%; max-width:340px; text-align:center; }
@@ -71,6 +84,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
 <header>
   <div style="flex:1;min-width:0"><h1 id="title">正在连接…</h1><p id="sub"></p></div>
   <div class="pill" id="run" hidden><i class="dot"></i><span id="elapsed">运行中</span></div>
+  <button class="ghost" id="threads-btn" type="button">线程</button>
 </header>
 <main id="rows"></main>
 <div class="working" id="working" hidden><div class="pill"><span id="workingText">Working</span></div></div>
@@ -88,6 +102,16 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     <input id="code" inputmode="text" autocapitalize="characters" autocomplete="one-time-code" maxlength="8" placeholder="8 位" />
     <button id="pairGo" type="button">配对</button>
     <small id="pairError"></small>
+  </div>
+</div>
+<div class="sheet" id="sheet">
+  <div class="sheet__panel">
+    <div class="sheet__head">
+      <strong>线程</strong>
+      <button class="ghost" id="sheet-new" type="button">新建</button>
+      <button class="ghost" id="sheet-close" type="button">关闭</button>
+    </div>
+    <ul class="sheet__list" id="thread-list"></ul>
   </div>
 </div>
 <script>
@@ -227,6 +251,64 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     }, state.backoff);
     state.backoff = Math.min(state.backoff * 2, 10_000);
   }
+
+  // The phone keeps its own target: opening a thread here never moves the desktop's selection.
+  async function openSheet() {
+    $("sheet").classList.add("on");
+    const list = $("thread-list");
+    list.textContent = "";
+    let threads = [];
+    try {
+      const response = await api("/api/threads");
+      threads = (await response.json()).threads || [];
+    } catch (error) {
+      note("线程列表没有取到");
+      return;
+    }
+    for (const thread of threads) {
+      const item = document.createElement("li");
+      if (thread.sessionId === state.sessionId) item.className = "on";
+      const title = document.createElement("span");
+      title.textContent = thread.title || "未命名";
+      const meta = document.createElement("small");
+      meta.textContent = (thread.workspaceName || "") + (thread.status === "running" ? " · 运行中" : "");
+      item.append(title, meta);
+      item.addEventListener("click", async () => {
+        try {
+          const opened = await api("/api/target", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ sessionId: thread.sessionId }),
+          });
+          if (!opened.ok) {
+            note("打不开这个线程");
+            return;
+          }
+          location.reload();
+        } catch (error) {
+          note("打不开这个线程");
+        }
+      });
+      list.append(item);
+    }
+  }
+
+  async function newThread() {
+    try {
+      const created = await api("/api/threads", { method: "POST" });
+      if (!created.ok) {
+        note("新建失败");
+        return;
+      }
+      location.reload();
+    } catch (error) {
+      note("新建失败");
+    }
+  }
+
+  $("threads-btn").addEventListener("click", () => void openSheet());
+  $("sheet-close").addEventListener("click", () => $("sheet").classList.remove("on"));
+  $("sheet-new").addEventListener("click", () => void newThread());
 
   async function connect() {
     if (state.streaming || !state.token) return;
