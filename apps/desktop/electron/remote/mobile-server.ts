@@ -74,6 +74,44 @@ export interface MobileServer {
   revoke(): void;
 }
 
+const MOBILE_SW_JS = `self.addEventListener("push", (event) => {
+  let payload = { title: "pi-gui", body: "有新进展" };
+  try { payload = Object.assign(payload, event.data.json()); } catch {}
+  event.waitUntil(self.registration.showNotification(payload.title, {
+    body: payload.body,
+    badge: "/manifest.webmanifest",
+    data: { url: "/" },
+  }));
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window" }).then((list) => {
+    for (const client of list) { if ("focus" in client) return client.focus(); }
+    return self.clients.openWindow("/");
+  }));
+});
+`;
+
+const MOBILE_MANIFEST = JSON.stringify({
+  name: "pi-gui",
+  short_name: "pi-gui",
+  start_url: "/",
+  display: "standalone",
+  background_color: "#f6f6f7",
+  theme_color: "#f6f6f7",
+  icons: [
+    {
+      src:
+        "data:image/svg+xml," +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><rect width="180" height="180" rx="40" fill="#2f6fed"/><text x="90" y="118" font-size="86" font-family="system-ui" fill="#fff" text-anchor="middle">π</text></svg>',
+        ),
+      sizes: "180x180",
+      type: "image/svg+xml",
+    },
+  ],
+});
+
 const MAX_BODY = 64 * 1024;
 const HEARTBEAT_MS = 15_000;
 const MAX_BACKLOG_BYTES = 512 * 1024;
@@ -87,6 +125,7 @@ interface StreamTarget {
 interface OpenStream {
   readonly response: ServerResponse;
   readonly target: StreamTarget;
+  wasRunning: boolean;
   sent: string;
   heartbeat?: NodeJS.Timeout;
   closed: boolean;
@@ -101,6 +140,15 @@ interface OpenStream {
  */
 export async function startMobileServer(input: {
   readonly app: MobileAppPort;
+  /** Web Push; absent when the platform could not provide it. */
+  readonly push?: {
+    readonly publicKey: string;
+    readonly add: (record: {
+      readonly endpoint: string;
+      readonly keys: { readonly p256dh: string; readonly auth: string };
+    }) => Promise<void>;
+    readonly send: (payload: { title: string; body: string }) => Promise<number>;
+  };
   readonly port?: number;
   readonly now?: () => number;
 }): Promise<MobileServer> {
@@ -172,6 +220,14 @@ export async function startMobileServer(input: {
       stopStream(stream, "reconnect");
       return;
     }
+    // A turn that just finished is the one moment the phone is not looking at the page.
+    const running = snapshot.session.status === "running";
+    if (stream.wasRunning && !running) {
+      void input.push
+        ?.send({ title: snapshot.session.title || "pi-gui", body: "回答完了" })
+        .catch(() => undefined);
+    }
+    stream.wasRunning = running;
     const fingerprint = snapshotFingerprint(snapshot);
     if (fingerprint === stream.sent) return;
     stream.sent = fingerprint;
@@ -181,6 +237,14 @@ export async function startMobileServer(input: {
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     // The page and nothing else is public: it is the screen a phone shows before it has a token.
+    if ((request.method ?? "GET") === "GET" && url.pathname === "/sw.js") {
+      respondText(response, MOBILE_SW_JS, "text/javascript; charset=utf-8");
+      return;
+    }
+    if ((request.method ?? "GET") === "GET" && url.pathname === "/manifest.webmanifest") {
+      respondText(response, MOBILE_MANIFEST, "application/manifest+json; charset=utf-8");
+      return;
+    }
     if ((request.method ?? "GET") === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       respondHtml(response, MOBILE_PAGE_HTML);
       return;
@@ -215,6 +279,33 @@ export async function startMobileServer(input: {
     if (route.name === "bootstrap") {
       const target = app.bootstrap();
       respond(response, target ? 200 : 409, target ? { ...target } : { error: "no-selection" });
+      return;
+    }
+
+    if (route.name === "push-key") {
+      respond(response, input.push ? 200 : 501, input.push ? { key: input.push.publicKey } : { error: "no-push" });
+      return;
+    }
+
+    if (route.name === "push-subscribe") {
+      const body = await readJson(request);
+      const subscription = body?.subscription as
+        | { endpoint?: string; keys?: { p256dh?: string; auth?: string } }
+        | undefined;
+      if (!input.push) {
+        respond(response, 501, { error: "no-push" });
+        return;
+      }
+      if (!subscription?.endpoint || !subscription.keys?.p256dh || !subscription.keys.auth) {
+        respond(response, 400, { error: "bad-subscription" });
+        return;
+      }
+      await input.push.add({
+        endpoint: subscription.endpoint,
+        keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
+      });
+      app.audit(`${now()} loopback push subscribed`);
+      respond(response, 200, { ok: true });
       return;
     }
 
@@ -340,6 +431,7 @@ export async function startMobileServer(input: {
       response,
       target,
       sent: snapshotFingerprint(snapshot),
+      wasRunning: snapshot.session.status === "running",
       closed: false,
     };
     streams.add(stream);
@@ -419,6 +511,11 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   } catch {
     return null;
   }
+}
+
+function respondText(response: ServerResponse, body: string, contentType: string): void {
+  response.writeHead(200, { "content-type": contentType, "cache-control": "no-store" });
+  response.end(body);
 }
 
 function respondHtml(response: ServerResponse, html: string): void {

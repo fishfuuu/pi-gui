@@ -49,6 +49,15 @@ export interface MobileAccessDeps {
   }[];
   /** Creates a real thread, or null when no workspace is available. */
   readonly createThread: (fallbackWorkspaceId?: string) => Promise<WorkspaceSessionTarget | null>;
+  /** Web Push, or absent when the platform cannot provide it. */
+  readonly push?: {
+    readonly publicKey: string;
+    readonly add: (record: {
+      readonly endpoint: string;
+      readonly keys: { readonly p256dh: string; readonly auth: string };
+    }) => Promise<void>;
+    readonly send: (payload: { title: string; body: string }) => Promise<number>;
+  };
   readonly snapshot: (target: {
     readonly workspaceId: string;
     readonly sessionId: string;
@@ -250,6 +259,7 @@ export function createMobileAccess(deps: MobileAccessDeps): MobileAccess {
         return deps.send(input);
       },
       subscribe: (listener) => deps.subscribe(listener),
+      ...(deps.push ? { push: deps.push } : {}),
       audit: (line) => {
         void deps.appendFile(auditPath, `${line}\n`);
       },

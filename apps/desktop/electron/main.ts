@@ -49,6 +49,7 @@ let mobileAccess: MobileAccess | undefined;
 let auditLog: AuditLog | undefined;
 import type { MobileAccessAction } from "../contracts/ipc";
 import { createMobileAccess, type MobileAccess } from "./remote/mobile-access";
+import { createMobilePush } from "./remote/mobile-push";
 import { createAuditLog, type AuditLog } from "./remote/mobile-audit";
 import {
   createOrchestrationRuntimeExtension,
@@ -1095,8 +1096,14 @@ app
     await store.initialize();
     // The phone surface exists only while the owner keeps it open, and it is bound to this window's
     // selection: every request re-reads that selection rather than trusting the phone.
+    const mobilePush = await createMobilePush({ configDir: configuredUserDataDir });
     mobileAccess = createMobileAccess({
       port: 47615,
+      push: {
+        publicKey: mobilePush.publicKey,
+        add: (record) => mobilePush.add(record),
+        send: (payload) => mobilePush.send(payload),
+      },
       configDir: configuredUserDataDir,
       serveStatus: async () => {
         // Only the test lane may inject a status: a packaged build always asks Tailscale itself.

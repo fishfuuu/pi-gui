@@ -11,6 +11,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark light" />
 <title>pi-gui</title>
+<link rel="manifest" href="/manifest.webmanifest" />
 <style>
   :root {
     --bg:#f6f6f7; --card:#fff; --ink:#141517; --ink2:#5b6068; --ink3:#9aa0a8;
@@ -143,6 +144,7 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   <div class="sheet__panel">
     <div class="sheet__head">
       <strong>线程</strong>
+      <button class="ghost" id="sheet-push" type="button">通知</button>
       <button class="ghost" id="sheet-new" type="button">新建</button>
       <button class="ghost" id="sheet-close" type="button">关闭</button>
     </div>
@@ -331,6 +333,50 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
     }
   }
 
+  // Push needs a secure origin and a home-screen app; both are the user's to grant.
+  function bytesFromBase64Url(value) {
+    const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
+    const raw = atob(padded);
+    const bytes = new Uint8Array(raw.length);
+    for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
+    return bytes;
+  }
+
+  async function enablePush() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      note("这个页面还不支持通知（需要 https + 添加到主屏幕）");
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      note("通知权限没有开启");
+      return;
+    }
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const response = await api("/api/push/key");
+      const key = (await response.json()).key;
+      if (!key) {
+        note("电脑这边没有准备好推送");
+        return;
+      }
+      const subscription =
+        (await registration.pushManager.getSubscription()) ||
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: bytesFromBase64Url(key),
+        }));
+      const saved = await api("/api/push/subscribe", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ subscription: subscription.toJSON() }),
+      });
+      note(saved.ok ? "通知已开启：回合结束会提醒你" : "通知没有开成");
+    } catch (error) {
+      note("通知没有开成");
+    }
+  }
+
   async function newThread() {
     try {
       const created = await api("/api/threads", { method: "POST" });
@@ -347,6 +393,8 @@ export const MOBILE_PAGE_HTML = `<!doctype html>
   $("threads-btn").addEventListener("click", () => void openSheet());
   $("sheet-close").addEventListener("click", () => $("sheet").classList.remove("on"));
   $("sheet-new").addEventListener("click", () => void newThread());
+  $("sheet-push").addEventListener("click", () => void enablePush());
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 
   async function connect() {
     if (state.streaming || !state.token) return;

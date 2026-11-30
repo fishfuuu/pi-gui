@@ -126,7 +126,16 @@ export interface SendOutcome {
 export type SendLedger = Map<string, SendLedgerEntry>;
 
 export interface RouteMatch {
-  readonly name: "pair" | "bootstrap" | "stream" | "message" | "threads" | "threads-new" | "target";
+  readonly name:
+    | "pair"
+    | "bootstrap"
+    | "stream"
+    | "message"
+    | "threads"
+    | "threads-new"
+    | "target"
+    | "push-key"
+    | "push-subscribe";
   readonly params: { readonly sessionId?: string };
 }
 
@@ -172,6 +181,8 @@ export function matchRoute(method: string, path: string): RouteMatch | null {
   if (upper === "POST" && path === "/api/pair") return { name: "pair", params: {} };
   if (upper === "GET" && path === "/api/bootstrap") return { name: "bootstrap", params: {} };
   if (upper === "POST" && path === "/api/stream") return { name: "stream", params: {} };
+  if (upper === "GET" && path === "/api/push/key") return { name: "push-key", params: {} };
+  if (upper === "POST" && path === "/api/push/subscribe") return { name: "push-subscribe", params: {} };
   if (upper === "GET" && path === "/api/threads") return { name: "threads", params: {} };
   if (upper === "POST" && path === "/api/threads") return { name: "threads-new", params: {} };
   if (upper === "POST" && path === "/api/target") return { name: "target", params: {} };
